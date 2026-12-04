@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مرز</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+body{font-family:tahoma,sans-serif;margin:0;padding:12px;background:#111827;color:#f9fafb}
+#map{display:grid;gap:3px;direction:ltr;margin:12px 0}
+.c{aspect-ratio:1;border:2px solid transparent;border-radius:6px;background:#374151;font-size:16px;padding:0}
+.sel{border-color:#fff}
+button,input{font:inherit;border-radius:8px;border:0;padding:8px}
+input{width:70px}
+#msg{color:#fbbf24;min-height:1.5em}
+</style>
+</head>
+<body>
+<div id="top">در حال بارگذاری…</div>
+<div id="map"></div>
+<div id="info">یک خانه را انتخاب کن.</div>
+<p><input id="n" type="number" min="1" value="5"> سرباز
+<button id="rec">ساخت (۲🌾 + ۱⛓)</button>
+<button id="atk">حمله</button></p>
+<p><button id="peace">صلح / قبول صلح</button> <button id="brk">شکستن صلح</button></p>
+<div id="msg"></div>
+<script>
+const tg = window.Telegram.WebApp; tg.ready(); tg.expand();
+const $ = id => document.getElementById(id);
+let S, sel = null;
+const color = id => `hsl(${Number(id) % 360},65%,45%)`;
+const owner = () => sel === null ? null : S.cells[sel].owner;
+
+async function call(action, extra = {}) {
+  try {
+    const r = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({initData: tg.initData, action, ...extra})});
+    const d = await r.json();
+    if (d.error) { $('msg').textContent = d.error; return false; }
+    S = d; draw(); return true;
+  } catch { $('msg').textContent = 'ارتباط برقرار نشد'; return false; }
+}
+
+function draw() {
+  const m = S.my;
+  $('top').textContent = m ? `🌾 ${m.food}  ⛓ ${m.iron}  🪖 ${m.soldiers}` : 'تماشاچی';
+  $('map').style.gridTemplateColumns = `repeat(${S.w},1fr)`;
+  $('map').replaceChildren(...S.cells.map(c => {
+    const b = document.createElement('button');
+    b.className = 'c' + (c.id === sel ? ' sel' : '');
+    b.textContent = c.res === 'food' ? '🌾' : '⛓';
+    if (c.owner) b.style.background = color(c.owner);
+    b.onclick = () => { sel = c.id; $('msg').textContent = ''; draw(); };
+    return b;
+  }));
+  const o = owner(), p = o && S.players[o];
+  $('info').textContent = sel === null ? 'یک خانه را انتخاب کن.' : !o ? 'سرزمین بی‌طرف (دفاع ۳)' :
+    o === S.me ? 'کشور خودت' :
+    p.name + (p.shield ? ' 🛡' : '') + (p.peace ? ' 🤝 در صلح' : '') + (p.offered ? ' 🕊 پیشنهاد صلح داده' : '');
+}
+
+const n = () => Number($('n').value);
+$('rec').onclick = async () => { if (await call('recruit', {n: n()})) $('msg').textContent = 'سرباز ساخته شد'; };
+$('atk').onclick = async () => { if (sel !== null && await call('attack', {cell: sel, n: n()})) $('msg').textContent = 'ارتش حرکت کرد؛ ۱ ساعت دیگر می‌رسد'; };
+$('peace').onclick = async () => { if (owner() && await call('peace', {other: owner()})) $('msg').textContent = 'انجام شد'; };
+$('brk').onclick = async () => { if (owner() && await call('break', {other: owner()})) $('msg').textContent = 'صلح شکسته شد'; };
+call('join').then(ok => { if (!ok) call('view'); });
+setInterval(() => S && call('view'), 20000);
+</script>
+</body>
+</html>
