@@ -1,7 +1,7 @@
 """قوانین بازی «مرز». بدون وابستگی خارجی."""
-from world import LAND, NEAR, TILES, vec
+from world import NEAR, TILES, vec
 
-VERSION = 2
+VERSION = 3
 FACTORY_COST = (40, 40)     # غذا، آهن
 BOMB_COST = (150, 150)
 BOMB_FACTORIES = 3
@@ -198,7 +198,6 @@ def view(s, uid, now):
     me = s["players"].get(uid)
     return {
         "me": uid,
-        "land": LAND,
         "my": {k: me[k] for k in ("food", "iron", "soldiers")} if me else None,
         "stats": {"lands": len(cells_of(s, uid)), "factories": sum(c in s["factories"] for c in cells_of(s, uid)),
                   **{r + "_rate": sum(15 if c in s["factories"] else 5 for c in cells_of(s, uid) if resource(c) == r)
