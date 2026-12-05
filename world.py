@@ -14,6 +14,9 @@ NEAR = []      # همسایه زمینی
 COAST = []     # ساحل دارد؟
 SHORE = []     # نقاط ساحلی (برای بندر)
 WATER = []     # شبکه آب‌ها: هر خانه یک درجه
+POINTS = []    # ذره‌های خاک هر سرزمین (برای تصرف تدریجی)
+RADIUS = []    # اندازه هر ذره (درجه)
+WEIGHT = []    # مساحت تقریبی سرزمین
 GW, GH = 360, 180
 
 
@@ -113,6 +116,29 @@ def sea_route(a, b):
     return path and [list(a)] + [list(p) for p in path] + [list(b)]
 
 
+def _grains(cell):
+    """سرزمین را به حدود ۴۰ ذره هم‌اندازه تقسیم می‌کند."""
+    main = max(SHAPES[cell], key=len)
+    xs, ys = [p[0] for p in main], [p[1] for p in main]
+    step = max(0.3, math.sqrt((max(xs) - min(xs)) * (max(ys) - min(ys)) / 60))
+    while True:
+        pts = []
+        for ring in SHAPES[cell]:
+            rx, ry = [p[0] for p in ring], [p[1] for p in ring]
+            y = min(ry) + step / 2
+            while y < max(ry):
+                x = min(rx) + step / 2
+                while x < max(rx):
+                    if in_ring(x, y, ring):
+                        pts.append((round(x, 2), round(y, 2)))
+                    x += step
+                y += step
+        if len(pts) >= 8 or step < 0.05:
+            break
+        step /= 2
+    return pts or [TILES[cell]], step
+
+
 def load(data):
     _water_path.cache_clear()
     for group in (SHAPES, TILES, NEAR, COAST, SHORE):
@@ -134,6 +160,13 @@ def load(data):
     if len(SHAPES) < 2:
         raise ValueError("فایل نقشه معتبر نیست")
     ids = range(len(SHAPES))
+    for group in (POINTS, RADIUS, WEIGHT):
+        group.clear()
+    for i in ids:
+        pts, step = _grains(i)
+        POINTS.append(pts)
+        RADIUS.append(round(step * 0.8, 3))
+        WEIGHT.append(len(pts) * step * step * math.cos(math.radians(TILES[i][1])))
     NEAR.extend({j for j in ids if j != i and points[i] & points[j]} for i in ids)
     _rasterize()
     for i in ids:
