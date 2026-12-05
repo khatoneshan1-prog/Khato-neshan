@@ -515,12 +515,21 @@ function setLang(l) {
 }
 const langPanel = () => [title('زبان / Language', ''), wide('فارسی', () => setLang('fa')), wide('English', () => setLang('en'), 'primary')];
 
-const menuPanel = () => [title(L('خط‌ونشان', 'Khat-o-Neshan'), L('مسابقه ۱۵ دقیقه‌ای', '15 minute match')),
-  hint(L('در پایان زمان، کسی برنده است که بیشترین درصد خاک را دارد.', 'Whoever holds the most land when time runs out wins.')),
-  wide(L('تمرین با ربات‌ها', 'Practice vs bots'), () => startMode('solo')),
-  wide(L('مسابقه آنلاین', 'Online match'), () => startMode('online'), 'primary'),
-  hint(L('برای یادگیری، اول تمرین را امتحان کن.', 'New here? Try practice first.')),
+const MODES = {solo: ['تمرین با ربات‌ها (۱۵ دقیقه)', 'Practice vs bots (15 min)'], quick: ['مسابقه سریع (۱۰ دقیقه)', 'Quick match (10 min)'],
+  online: ['مسابقه جایزه‌دار (۲۴ ساعت)', 'Prize match (24h)']};
+const modeName = m => L(...MODES[m]);
+let prize = {usd: 1, toman: null};
+const prizeText = () => L(`جایزه نفر اول: ${fa(prize.usd)} دلار`, `First prize: $${prize.usd}`) +
+  (prize.toman ? L(` (حدود ${fa(prize.toman)} تومان)`, ` (about ${fa(prize.toman)} toman)`) : '');
+const menuPanel = () => [title(L('خط‌ونشان', 'Khat-o-Neshan'), L('بیشترین خاک، برنده است', 'Most land wins')),
+  wide(modeName('online'), () => startMode('online'), 'gold'),
+  el('div', {style: 'text-align:center;color:var(--acc);font-weight:600', textContent: prizeText()}),
+  wide(modeName('quick'), () => startMode('quick'), 'primary'),
+  wide(modeName('solo'), () => startMode('solo'), ''),
   wide('زبان / Language', () => { lang = null; hud(true); }, '')];
+
+// زمان خوانا: ثانیه، دقیقه یا ساعت
+const dur = s => s < 90 ? L(`${fa(Math.ceil(s))} ثانیه`, `${fa(Math.ceil(s))}s`) : s < 5400 ? L(`${fa(Math.ceil(s/60))} دقیقه`, `${fa(Math.ceil(s/60))} min`) : L(`${fa(Math.round(s/360)/10)} ساعت`, `${fa(Math.round(s/360)/10)} h`);
 
 function joinPanel() {
   const c = sel === null ? null : S.cells[sel], free = c && !c.owner;
@@ -528,7 +537,8 @@ function joinPanel() {
   if (none) return [title(L('جای خالی نیست', 'No room left'), ''), hint(L('همه سرزمین‌ها گرفته شده‌اند.', 'All territories are taken.')),
     mode === 'solo' ? wide(L('تمرین تازه', 'New practice'), () => act('restart')) : null, wide(L('بازگشت', 'Back'), menu, '')];
   const input = el('input', {type: 'text', maxLength: 20, placeholder: L('نام کشورت', 'Country name'), value: countryName, oninput: e => countryName = e.target.value});
-  return [title(mode === 'solo' ? L('تمرین با ربات‌ها', 'Practice vs bots') : L('مسابقه آنلاین', 'Online match'), L('کشورت را بساز', 'Create your country')), input,
+  return [title(modeName(mode), L('کشورت را بساز', 'Create your country')), input,
+    mode === 'online' ? hint(prizeText() + L(' · ورود وسط بازی آزاد است.', ' · you can join mid-match.')) : null,
     hint(!c ? L('کره را بچرخان و یک سرزمین آزاد را لمس کن.', 'Spin the globe and tap a free territory.') : !free ? L('این سرزمین گرفته شده است.', 'This territory is taken.') : c.coast ? L('سرزمین آزاد و ساحلی (امکان بندر)', 'Free coastal territory (port allowed)') : L('سرزمین آزاد و بدون ساحل', 'Free inland territory')),
     wide(L('شروع از این سرزمین', 'Start here'), () => act('join', {name: countryName, cell: sel}, L('کشورت ساخته شد', 'Your country is ready')), 'gold', !free),
     wide(L('بازگشت', 'Back'), menu, '')];
@@ -607,8 +617,8 @@ function targetPanel(c) {
 function homePanel() {
   const my = S.my;
   const ops = [...S.battles.filter(b => b.side).map(b => [b.cell, L(`نبرد: ${fa(b.a)} در برابر ${fa(b.d)}`, `Battle: ${fa(b.a)} vs ${fa(b.d)}`), 'attack']),
-    ...S.marches.filter(m => m.mine || m.enemy).map(m => [m.cell, `${m.mine ? L('عملیات تو', 'Your operation') : L(`حمله ${m.who}`, `Attack by ${m.who}`)} · ${fa(Math.max(0, Math.ceil(m.left - since())))} ${L('ثانیه', 's')}`, m.n ? 'army' : 'bomb'])];
-  return [title(my.name, L(`درآمد: ${money(my.income)} هر ${fa(S.rules.tick)} ثانیه`, `Income: ${money(my.income)} every ${fa(S.rules.tick)}s`)),
+    ...S.marches.filter(m => m.mine || m.enemy).map(m => [m.cell, `${m.mine ? L('عملیات تو', 'Your operation') : L(`حمله ${m.who}`, `Attack by ${m.who}`)} · ${dur(Math.max(0, m.left - since()))}`, m.n ? 'army' : 'bomb'])];
+  return [title(my.name, L(`درآمد: ${money(my.income)} هر ${dur(S.rules.tick)}`, `Income: ${money(my.income)} every ${dur(S.rules.tick)}`)),
     hint(L(`رشد ارتش ${fa(my.growth)} (سقف ${fa(my.cap)}) · کالا ${fa(my.goods)}، فروش داخلی ${fa(my.home)}، صادرات ${fa(my.export)}`, `Army growth ${fa(my.growth)} (cap ${fa(my.cap)}) · goods ${fa(my.goods)}, sold ${fa(my.home)}, exported ${fa(my.export)}`)),
     my.goods > my.home + my.export ? hint(L('کالای فروش‌نرفته داری: شهر بساز یا دوست پیدا کن.', 'Unsold goods: build a city or find allies.')) : null,
     ...ops.map(([cell, text, icon]) => el('div', {className: 'item', onclick: () => select(cell, true)}, ico(icon), el('span', {textContent: text}))),
@@ -644,8 +654,8 @@ const stat = (icon, value, text) => el('div', {className: 'stat'}, el('b', {}, i
 function clock() {
   if (!S || S.left === null) return $('bar').replaceChildren();
   const left = Math.max(0, Math.ceil(S.left - (S.over ? 0 : since()))), two = n => fa(n).padStart(2, L('۰', '0'));
-  $('bar').replaceChildren(el('div', {className: 'pill', textContent: `${two(left/60|0)}:${two(left % 60)}`}),
-    el('span'));
+  $('bar').replaceChildren(el('div', {className: 'pill', textContent: (left >= 3600 ? `${two(left/3600|0)}:` : '') + `${two((left/60|0) % 60)}:${two(left % 60)}`}),
+    mode === 'online' ? el('div', {className: 'pill', textContent: prizeText()}) : el('span'));
 }
 
 function hud(force) {
@@ -704,6 +714,7 @@ async function call(action, extra = {}) {
     if (d.error) { pop(d.error, true); return false; }
     if (action === 'view' && mine !== latest) return true;  // پاسخ قدیمی
     if (action === 'restart') { seenLog = null; sel = placing = null; effects.clear(); focused = false; tab = 'map'; nav(); }
+    if (d.prize) prize = d.prize;
     absorb(d);
     S = d; S.at = performance.now();
     dataKey = JSON.stringify([d.me, d.mode, d.cells.map(c => c.owner), d.buildings.map(b => [b.id, b.owner]),
@@ -748,6 +759,7 @@ cv.onwheel = e => { lastTouch = performance.now(); zoom = clampZoom(zoom * (1 - 
 if (lang) setLang(lang); else { nav(); hud(true); }
 requestAnimationFrame(animate);
 fetch('/map').then(r => r.json()).then(m => { shapes = m; indexEdges(); }).catch(() => pop(L('نقشه بارگذاری نشد', 'Map failed to load'), true));
+fetch('/prize').then(r => r.json()).then(p => { prize = p; if (!mode && lang) hud(true); }).catch(() => {});
 let polled = 0;
 setInterval(() => {
   clock();
