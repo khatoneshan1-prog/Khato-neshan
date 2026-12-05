@@ -145,7 +145,9 @@ function drawMarches() {
     g.stroke(); g.setLineDash([]);
     // ستون سربازها پشت سر هم از مبدأ به مقصد رژه می‌روند
     for (let i = 0; i < 4; i++) {
-      const t = (now / 3500 + i / 4) % 1, p = arc(a, b, t);
+      // جای واقعی لشکر روی مسیر
+      const done = 1 - (m.left - (now - S.at) / 1000) / S.rules.travel;
+      const t = Math.max(0, Math.min(1, done) - i * 0.07), p = arc(a, b, t);
       if (!visible(p)) continue;
       const [x, y] = screen(p);
       soldier(x, y - Math.abs(Math.sin(now / 110 + i)) * 2, u, col);
@@ -202,8 +204,8 @@ function mapPanel() {
   if (enemy) actions.push(btn('bomb', 'بمباران', async () => await ask(`هزینه: ${fa(r.bomb[0])} غذا و ${fa(r.bomb[1])} آهن. پرتاب شود؟`) && act('bomb', {cell: sel}, 'بمب فرود آمد'), '', S.stats.factories < r.bomb_factories));
   return [el('div', {className: 'title'}, name, el('small', {textContent: sub})), c && !mine ? el('div', {className: 'range'}, range, num) : null,
     el('div', {className: 'grid'}, ...actions),
-    el('small', {textContent: mine && !c.factory ? `کارخانه: ${fa(r.factory[0])} غذا و ${fa(r.factory[1])} آهن` : `تولید ساعتی: ${fa(S.stats.soldier_rate)} سرباز (سقف ${fa(S.stats.army_cap)})، ${fa(S.stats.food_rate)} غذا، ${fa(S.stats.iron_rate)} آهن`}),
-    ...S.marches.map(m => el('div', {className: 'item'}, ico('attack'), el('span', {textContent: `${m.mine ? 'لشکر تو در راه' : 'دشمن در راه'}: ${fa(m.n)} سرباز`}), el('small', {textContent: `${fa(Math.ceil(m.left / 60))} دقیقه مانده`})))].filter(Boolean);
+    el('small', {textContent: mine && !c.factory ? `کارخانه: ${fa(r.factory[0])} غذا و ${fa(r.factory[1])} آهن` : `تولید هر دقیقه: ${fa(S.stats.soldier_rate)} سرباز (سقف ${fa(S.stats.army_cap)})، ${fa(S.stats.food_rate)} غذا، ${fa(S.stats.iron_rate)} آهن`}),
+    ...S.marches.map(m => el('div', {className: 'item'}, ico('attack'), el('span', {textContent: `${m.mine ? 'لشکر تو در راه' : 'دشمن در راه'}: ${fa(m.n)} سرباز`}), el('small', {textContent: `${fa(m.left)} ثانیه مانده`})))].filter(Boolean);
 }
 
 const row = (id, text, ...extra) => el('div', {className: 'item'}, el('span', {className: 'dot', style: `background:${color(id)}`}), el('span', {textContent: text}), ...extra);
@@ -241,7 +243,7 @@ async function call(action, extra = {}) {
       body: JSON.stringify({initData: tg?.initData || '', action, ...extra})});
     const d = await r.json();
     if (d.error) { toast(d.error); return false; }
-    S = d;
+    S = d; S.at = performance.now();
     if (!focused) { const home = S.cells.find(c => c.owner === S.me); if (home) { rot = home.lon; tilt = home.lat; focused = true; } }
     hud(); draw(); return true;
   } catch { toast('ارتباط برقرار نشد'); return false; }
@@ -281,7 +283,9 @@ onresize = draw;
 draw();
 fetch('/map').then(r => r.json()).then(m => { shapes = m; draw(); }).catch(() => toast('نقشه بارگذاری نشد'));
 call('join').then(ok => { if (!ok) call('view'); });
-setInterval(() => S && !pointers.size && call('view'), 20000);
+setInterval(() => S && !pointers.size && call('view'), 10000);
+// به محض رسیدن لشکر، نتیجه را بگیر
+setInterval(() => S?.marches.some(m => m.left - (performance.now() - S.at) / 1000 <= 0) && !pointers.size && call('view'), 2000);
 </script>
 </body>
 </html>
