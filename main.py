@@ -28,6 +28,8 @@ async def transact(fn):
     async with lock:
         raw = await pool.fetchval("SELECT data FROM world WHERE id=1")
         state = json.loads(raw)
+        if state.get("v") != game.VERSION:  # نقشه عوض شده: بازی از نو
+            state = game.new_state()
         now = time.time()
         game.resolve(state, now)
         error = result = None
@@ -77,6 +79,10 @@ async def api(request: web.Request):
                 game.attack(s, uid, cell, n, now)
             elif action == "peace":
                 game.offer_peace(s, uid, other, now)
+            elif action == "factory":
+                game.build_factory(s, uid, cell, now)
+            elif action == "bomb":
+                game.bomb(s, uid, cell, now)
             elif action == "break":
                 game.break_peace(s, uid, other, now)
         return game.view(s, uid, now)
@@ -95,7 +101,7 @@ async def ticker():
             await transact(lambda s, now: None)
         except Exception as e:
             print("tick failed:", e)
-        await asyncio.sleep(30)
+        await asyncio.sleep(900)
 
 
 async def main():
