@@ -2,70 +2,175 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>مرز</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>خط‌ونشان</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-body{font-family:tahoma,sans-serif;margin:0;padding:12px;background:#111827;color:#f9fafb}
-#map{display:grid;gap:3px;direction:ltr;margin:12px 0}
-.c{aspect-ratio:1;border:2px solid transparent;border-radius:6px;background:#374151;font-size:16px;padding:0}
-.sel{border-color:#fff}
-button,input{font:inherit;border-radius:8px;border:0;padding:8px}
-input{width:70px}
-#msg{color:#fbbf24;min-height:1.5em}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(circle at 50% 35%,#13213f,#050914 70%);color:#eef2ff;font-family:Vazirmatn,tahoma,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.glass{position:fixed;left:10px;right:10px;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.25);border-radius:16px;padding:10px;backdrop-filter:blur(10px)}
+#top{top:10px;display:flex;justify-content:space-around;font-weight:bold}
+#rank{position:fixed;top:64px;right:12px;font-size:12px;line-height:1.9;pointer-events:none;opacity:.85}
+#panel{bottom:10px}
+#info{margin-bottom:8px;min-height:1.4em;font-size:14px}
+.row{display:flex;gap:6px;margin-top:6px}
+button{flex:1;font:inherit;font-size:13px;color:#fff;background:#334155;border:0;border-radius:10px;padding:10px 4px}
+#atk{background:#dc2626}#peace{background:#059669}#bomb{background:#b45309}
+#n{flex:1;accent-color:#38bdf8}
+#msg{color:#fbbf24;font-size:12px;min-height:1.4em;margin-top:6px}
 </style>
 </head>
 <body>
-<div id="top">در حال بارگذاری…</div>
-<div id="map"></div>
-<div id="info">یک خانه را انتخاب کن.</div>
-<p><input id="n" type="number" min="1" value="5"> سرباز
-<button id="rec">ساخت (۲🌾 + ۱⛓)</button>
-<button id="atk">حمله</button></p>
-<p><button id="peace">صلح / قبول صلح</button> <button id="brk">شکستن صلح</button></p>
-<div id="msg"></div>
+<canvas id="c"></canvas>
+<div id="top" class="glass">در حال بارگذاری…</div>
+<div id="rank"></div>
+<div id="panel" class="glass">
+  <div id="info">کره را بچرخان و یک سرزمین را لمس کن.</div>
+  <div class="row"><input id="n" type="range" min="1" max="100" value="5"><b id="nv">5</b> 🪖</div>
+  <div class="row"><button id="atk">⚔️ حمله</button><button id="rec">🪖 سرباز</button><button id="fac">🏭 کارخانه</button></div>
+  <div class="row"><button id="peace">🤝 صلح</button><button id="brk">💔 شکستن</button><button id="bomb">☢️ بمب</button></div>
+  <div id="msg"></div>
+</div>
 <script>
-const tg = window.Telegram.WebApp; tg.ready(); tg.expand();
-const $ = id => document.getElementById(id);
-let S, sel = null;
-const color = id => `hsl(${Number(id) % 360},65%,45%)`;
-const owner = () => sel === null ? null : S.cells[sel].owner;
+const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand(); tg?.disableVerticalSwipes?.();
+const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d');
+const RAD = Math.PI / 180;
+let S, sel = null, rot = 52, tilt = 25, zoom = 1, W, H, R, cx, cy, focused = false;
+const color = (id, a = 1) => `hsla(${(Number(id) * 137) % 360},75%,55%,${a})`;
+const vec = (lon, lat) => [Math.cos(lat*RAD)*Math.sin(lon*RAD), Math.sin(lat*RAD), Math.cos(lat*RAD)*Math.cos(lon*RAD)];
+const stars = Array.from({length: 120}, () => [Math.random(), Math.random(), Math.random() * 1.4]);
+
+function turn([x, y, z]) {
+  const a = rot*RAD, b = tilt*RAD;
+  const x1 = x*Math.cos(a) - z*Math.sin(a), z1 = x*Math.sin(a) + z*Math.cos(a);
+  return [x1, y*Math.cos(b) - z1*Math.sin(b), y*Math.sin(b) + z1*Math.cos(b)];
+}
+const screen = ([x, y]) => [cx + x*R, cy - y*R];
+
+function path(points) {
+  g.beginPath();
+  let seen = false;
+  points.forEach((p, i) => {
+    let [x, y, z] = turn(p);
+    if (z >= 0) seen = true;
+    else { const k = Math.hypot(x, y) || 1; x /= k; y /= k; }  // پشت کره: روی لبه
+    const [sx, sy] = screen([x, y]);
+    i ? g.lineTo(sx, sy) : g.moveTo(sx, sy);
+  });
+  g.closePath();
+  return seen;
+}
+
+function dense(poly) {
+  const out = [];
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    for (let t = 0; t < 8; t++) out.push(vec(p[0] + (q[0]-p[0])*t/8, p[1] + (q[1]-p[1])*t/8));
+  });
+  return out;
+}
+
+function draw() {
+  const d = devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight; cv.width = W*d; cv.height = H*d; g.setTransform(d, 0, 0, d, 0, 0);
+  R = Math.min(W*0.46, (H - 270)*0.48) * zoom; cx = W/2; cy = (H - 190)/2 + 20;
+  g.fillStyle = '#fff';
+  stars.forEach(([x, y, r]) => { g.globalAlpha = r/2; g.fillRect(x*W, y*H, r, r); });
+  g.globalAlpha = 1;
+  const glow = g.createRadialGradient(cx, cy, R*0.95, cx, cy, R*1.15);
+  glow.addColorStop(0, 'rgba(56,189,248,.55)'); glow.addColorStop(1, 'rgba(56,189,248,0)');
+  g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, R*1.15, 0, 7); g.fill();
+  const sea = g.createRadialGradient(cx - R*0.4, cy - R*0.4, R*0.1, cx, cy, R);
+  sea.addColorStop(0, '#2b7fc4'); sea.addColorStop(1, '#0a2547');
+  g.fillStyle = sea; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+  if (!S) return;
+  g.fillStyle = '#35624a'; g.strokeStyle = '#8fd3a8'; g.lineWidth = 0.7;
+  S.land.forEach(p => { if (path(dense(p))) { g.fill(); g.stroke(); } });
+
+  S.cells.forEach(c => {
+    const v = vec(c.lon, c.lat), z = turn(v)[2];
+    if (z < 0.12) return;
+    const e = [Math.cos(c.lon*RAD), 0, -Math.sin(c.lon*RAD)];
+    const no = [v[1]*e[2]-v[2]*e[1], v[2]*e[0]-v[0]*e[2], v[0]*e[1]-v[1]*e[0]];
+    const hex = [0,1,2,3,4,5].map(i => v.map((x, k) => x + 0.062*(Math.cos(i*Math.PI/3)*e[k] + Math.sin(i*Math.PI/3)*no[k])));
+    path(hex);
+    g.fillStyle = c.owner ? color(c.owner, 0.9) : 'rgba(226,232,240,.16)'; g.fill();
+    g.lineWidth = c.id === sel ? 3 : 1;
+    g.strokeStyle = c.id === sel ? '#fff' : c.owner === S.me ? '#fde047' : c.near ? '#fb923c' : 'rgba(226,232,240,.3)';
+    g.stroke();
+    const march = S.marches.find(m => m.cell === c.id);
+    const icon = march ? '⚔️' : c.factory ? '🏭' : zoom > 1.6 ? (c.res === 'food' ? '🌾' : '⛓') : '';
+    if (icon) { const [x, y] = screen(turn(v)); g.font = `${R*0.045}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(icon, x, y); }
+  });
+}
+
+function hud() {
+  const m = S.my;
+  $('top').replaceChildren(...(m ? [`🌾 ${m.food}`, `⛓ ${m.iron}`, `🪖 ${m.soldiers}`, `🗺 ${S.players[S.me].size}`] : ['تماشاچی']).map(t => {
+    const e = document.createElement('span'); e.textContent = t; return e;
+  }));
+  $('n').max = Math.max(1, m ? Math.max(m.soldiers, Math.min(m.iron, Math.floor(m.food/2))) : 1);
+  $('nv').textContent = $('n').value;
+  $('rank').replaceChildren(...Object.entries(S.players).sort((a, b) => b[1].size - a[1].size).slice(0, 5).map(([id, p], i) => {
+    const e = document.createElement('div'); e.textContent = `${i+1}. ${p.name} (${p.size}) ●`; e.style.color = color(id); return e;
+  }));
+  const c = sel === null ? null : S.cells[sel], p = c?.owner && S.players[c.owner];
+  if (c) $('info').textContent = (c.res === 'food' ? '🌾 دشت' : '⛓ معدن') + (c.factory ? ' + 🏭' : '') + ' — ' +
+    (!c.owner ? 'بی‌طرف (دفاع ۳)' : c.owner === S.me ? 'خاک تو' : p.name + (p.shield ? ' 🛡' : '') + (p.peace ? ' 🤝' : '') + (p.offered ? ' 🕊 پیشنهاد صلح' : ''));
+}
 
 async function call(action, extra = {}) {
   try {
     const r = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({initData: tg.initData, action, ...extra})});
+      body: JSON.stringify({initData: tg?.initData || '', action, ...extra})});
     const d = await r.json();
     if (d.error) { $('msg').textContent = d.error; return false; }
-    S = d; draw(); return true;
+    S = d;
+    if (!focused) { const home = S.cells.find(c => c.owner === S.me); if (home) { rot = home.lon; tilt = home.lat; focused = true; } }
+    hud(); draw(); return true;
   } catch { $('msg').textContent = 'ارتباط برقرار نشد'; return false; }
 }
 
-function draw() {
-  const m = S.my;
-  $('top').textContent = m ? `🌾 ${m.food}  ⛓ ${m.iron}  🪖 ${m.soldiers}` : 'تماشاچی';
-  $('map').style.gridTemplateColumns = `repeat(${S.w},1fr)`;
-  $('map').replaceChildren(...S.cells.map(c => {
-    const b = document.createElement('button');
-    b.className = 'c' + (c.id === sel ? ' sel' : '');
-    b.textContent = c.res === 'food' ? '🌾' : '⛓';
-    if (c.owner) b.style.background = color(c.owner);
-    b.onclick = () => { sel = c.id; $('msg').textContent = ''; draw(); };
-    return b;
-  }));
-  const o = owner(), p = o && S.players[o];
-  $('info').textContent = sel === null ? 'یک خانه را انتخاب کن.' : !o ? 'سرزمین بی‌طرف (دفاع ۳)' :
-    o === S.me ? 'کشور خودت' :
-    p.name + (p.shield ? ' 🛡' : '') + (p.peace ? ' 🤝 در صلح' : '') + (p.offered ? ' 🕊 پیشنهاد صلح داده' : '');
-}
+const pointers = new Map(); let moved = 0;
+cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); if (pointers.size === 1) moved = 0; };
+cv.onpointermove = e => {
+  const old = pointers.get(e.pointerId); if (!old) return;
+  const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
+  const dx = e.clientX - old[0], dy = e.clientY - old[1]; moved += Math.abs(dx) + Math.abs(dy);
+  if (other) { const k = Math.hypot(e.clientX-other[0], e.clientY-other[1]) / (Math.hypot(old[0]-other[0], old[1]-other[1]) || 1); zoom = Math.min(3.5, Math.max(0.8, zoom*k)); moved += 20; }
+  else { rot -= dx*0.35/zoom; tilt = Math.max(-80, Math.min(80, tilt + dy*0.35/zoom)); }
+  pointers.set(e.pointerId, [e.clientX, e.clientY]); draw();
+};
+cv.onpointercancel = e => pointers.delete(e.pointerId);
+cv.onpointerup = e => {
+  pointers.delete(e.pointerId);
+  if (moved > 8 || !S) return;
+  let best = null, dist = R*0.09;
+  S.cells.forEach(c => {
+    const t = turn(vec(c.lon, c.lat)); if (t[2] < 0.12) return;
+    const [x, y] = screen(t), h = Math.hypot(x - e.clientX, y - e.clientY);
+    if (h < dist) { dist = h; best = c.id; }
+  });
+  if (best !== null) { sel = best; $('msg').textContent = ''; hud(); draw(); }
+};
+cv.onwheel = e => { zoom = Math.min(3.5, Math.max(0.8, zoom - e.deltaY*0.001)); draw(); };
+onresize = draw;
 
+$('n').oninput = () => $('nv').textContent = $('n').value;
+async function act(action, extra, ok) { if (await call(action, extra)) $('msg').textContent = ok; }
+const owner = () => sel === null ? null : S?.cells[sel].owner;
+const need = () => sel === null ? ($('msg').textContent = 'اول یک سرزمین را انتخاب کن', false) : true;
 const n = () => Number($('n').value);
-$('rec').onclick = async () => { if (await call('recruit', {n: n()})) $('msg').textContent = 'سرباز ساخته شد'; };
-$('atk').onclick = async () => { if (sel !== null && await call('attack', {cell: sel, n: n()})) $('msg').textContent = 'ارتش حرکت کرد؛ ۱ ساعت دیگر می‌رسد'; };
-$('peace').onclick = async () => { if (owner() && await call('peace', {other: owner()})) $('msg').textContent = 'انجام شد'; };
-$('brk').onclick = async () => { if (owner() && await call('break', {other: owner()})) $('msg').textContent = 'صلح شکسته شد'; };
+$('rec').onclick = () => act('recruit', {n: n()}, 'سرباز ساخته شد');
+$('atk').onclick = () => need() && act('attack', {cell: sel, n: n()}, 'ارتش حرکت کرد؛ ۱ ساعت دیگر می‌رسد');
+$('fac').onclick = () => need() && act('factory', {cell: sel}, 'کارخانه ساخته شد');
+$('bomb').onclick = () => need() && confirm('بمب پرتاب شود؟') && act('bomb', {cell: sel}, 'بمب فرود آمد');
+$('peace').onclick = () => owner() && act('peace', {other: owner()}, 'انجام شد');
+$('brk').onclick = () => owner() && act('break', {other: owner()}, 'صلح شکسته شد');
+draw();
 call('join').then(ok => { if (!ok) call('view'); });
-setInterval(() => S && call('view'), 20000);
+setInterval(() => S && !pointers.size && call('view'), 20000);
 </script>
 </body>
 </html>
