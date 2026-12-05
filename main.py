@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -22,50 +23,23 @@ bot = Bot(TOKEN)
 dp = Dispatcher()
 lock = asyncio.Lock()  # فقط یک نسخه (replica) اجرا شود
 pool = None
+online = None          # مسابقه آنلاین (در دیتابیس هم ذخیره می‌شود)
+solo = {}              # تمرین با ربات، فقط در حافظه: uid -> (state, آخرین استفاده)
 KB = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="ورود به میدان نبرد", web_app=WebAppInfo(url=URL))]])
-
-
-async def transact(fn):
-    """وضعیت را می‌خواند، تغییر می‌دهد، ذخیره می‌کند و بعد اعلان‌ها را می‌فرستد."""
-    async with lock:
-        raw = await pool.fetchval("SELECT data FROM world WHERE id=1")
-        state = json.loads(raw)
-        if state.get("v") != game.VERSION:  # نقشه عوض شده: بازی از نو
-            state = game.new_state()
-        now = time.time()
-        game.resolve(state, now)
-        error = result = None
-        try:
-            result = fn(state, now)
-        except game.GameError as e:
-            error = str(e)
-        notes = [(uid, t) for uid, p in state["players"].items() for t in p["inbox"]]
-        for p in state["players"].values():
-            p["log"] = (p.get("log", []) + [[now, t] for t in p["inbox"]])[-20:]  # گزارش‌ها
-            p["inbox"] = []
-        await pool.execute("UPDATE world SET data=$1 WHERE id=1", json.dumps(state))
-    for uid, text in notes:
-        try:
-            await bot.send_message(int(uid), text, reply_markup=KB)
-        except Exception as e:
-            print("notify failed:", e)
-    return result, error
-
 
 WELCOME = (
     "<b>خط‌ونشان</b>\n"
     "<i>نبرد قلمرو روی کره زمین</i>\n\n"
-    "سرزمین خودت را بگیر، ارتش و کارخانه بساز، پیمان صلح ببند "
-    "و هر وقت زورت رسید مرزها را جابه‌جا کن."
+    "کشورت را انتخاب کن، زیرساخت بساز، متحد پیدا کن و در یک ساعت بیشترین خاک را بگیر."
 )
 HELP = (
     "<b>راهنمای بازی</b>\n\n"
-    "<b>شروع</b>  نام کشورت را بنویس و یک سرزمین آزاد انتخاب کن.\n"
-    "<b>اقتصاد</b>  کارخانه کالا می‌سازد؛ شهرها می‌خرند و به کشورهای دوست صادر می‌شود.\n"
-    "<b>زیرساخت</b>  در هر سرزمین حداکثر سه مورد. پخششان کن تا با یک موشک همه نابود نشوند.\n"
-    "<b>حمله</b>  زمینی به همسایه، دریایی با بندر، هوایی با پایگاه.\n"
-    "<b>نبرد</b>  مرحله‌ای است؛ هر دو طرف می‌توانند نیروی کمکی بفرستند.\n"
-    "<b>دوستی</b>  صادرات را باز می‌کند، ولی خیانت همیشه ممکن است."
+    "<b>حالت‌ها</b>  تمرین با ربات‌ها یا مسابقه آنلاین. هر مسابقه ۶۰ دقیقه است.\n"
+    "<b>زیرساخت</b>  نوع را انتخاب کن و محلش را روی خاک خودت لمس کن. پخششان کن.\n"
+    "<b>سربازخانه</b>  رشد ارتش و دفاع آن سرزمین را بیشتر می‌کند.\n"
+    "<b>حمله</b>  زمینی از مرز، دریایی با بندر، هوایی با پایگاه.\n"
+    "<b>دوستی</b>  صادرات را باز می‌کند، ولی خیانت همیشه ممکن است.\n"
+    "<b>برنده</b>  کسی که در پایان بیشترین درصد خاک را دارد."
 )
 
 
@@ -79,45 +53,86 @@ async def help_(m: Message):
     await m.answer(HELP, reply_markup=KB, parse_mode="HTML")
 
 
+last_sent = {}
+
+
+async def notify(notes):
+    """فقط پیام‌های مهم مسابقه آنلاین، و نه بیشتر از هر ۳۰ ثانیه یکی."""
+    for uid, text in notes:
+        important = text.startswith(("هشدار", "مسابقه", "آژیر")) or "پیشنهاد دوستی" in text
+        if not important or time.time() - last_sent.get(uid, 0) < 30:
+            continue
+        last_sent[uid] = time.time()
+        try:
+            await bot.send_message(int(uid), text, reply_markup=KB)
+        except Exception as e:
+            print("notify failed:", e)
+
+
+ACTIONS = ("view", "join", "build", "attack", "strike", "reinforce", "retreat", "friend", "decline", "break", "restart")
+
+
+def apply(s, uid, action, a, now):
+    if action == "join":
+        game.join(s, uid, a["name"], a["cell"], now)
+    elif action == "build":
+        game.build(s, uid, a["cell"], a["kind"], a["lon"], a["lat"], now)
+    elif action == "attack":
+        game.attack(s, uid, a["cell"], a["n"], a["kind"], now)
+    elif action == "strike":
+        game.strike(s, uid, a["cell"], a["kind"], a["lon"], a["lat"], now)
+    elif action == "reinforce":
+        game.reinforce(s, uid, a["cell"], a["n"], now)
+    elif action == "retreat":
+        game.retreat(s, uid, a["cell"], now)
+    elif action == "friend":
+        game.befriend(s, uid, a["other"], now)
+    elif action == "decline":
+        game.decline(s, uid, a["other"], now)
+    elif action == "break":
+        game.unfriend(s, uid, a["other"], now)
+
+
 async def api(request: web.Request):
+    global online
     try:
         body = await request.json()
         user = verify(body.get("initData", ""), TOKEN)
-        action = body.get("action")
-        n = int(body.get("n") or 0)
-        cell = int(body.get("cell") or 0)
-        other = str(body.get("other"))
-        kind = str(body.get("kind"))
-        name = str(body.get("name") or "")
-    except (ValueError, TypeError, AttributeError, KeyError):
+        action, mode = body.get("action"), body.get("mode")
+        a = {"n": int(body.get("n") or 0), "cell": int(body.get("cell") or 0), "other": str(body.get("other")),
+             "kind": str(body.get("kind")), "name": str(body.get("name") or ""),
+             "lon": float(body.get("lon") or 0), "lat": float(body.get("lat") or 0)}
+        if action not in ACTIONS or mode not in ("solo", "online") or not all(map(math.isfinite, (a["lon"], a["lat"]))):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
         return web.json_response({"error": "درخواست نامعتبر"}, status=400)
     if not user:
         return web.json_response({"error": "از داخل تلگرام وارد شو"}, status=401)
     uid = str(user["id"])
 
-    def run(s, now):
-        if uid in s["players"]:
-            game.produce(s, uid, now)
-        if action == "join":
-            game.join(s, uid, name, cell, now)
-        elif action == "build":
-            game.build(s, uid, cell, kind, now)
-        elif action == "attack":
-            game.attack(s, uid, cell, n, kind, now)
-        elif action == "strike":
-            game.strike(s, uid, cell, kind, now)
-        elif action == "reinforce":
-            game.reinforce(s, uid, cell, n, now)
-        elif action == "retreat":
-            game.retreat(s, uid, cell, now)
-        elif action == "friend":
-            game.befriend(s, uid, other, now)
-        elif action == "break":
-            game.unfriend(s, uid, other, now)
-        return game.view(s, uid, now)
-
-    result, error = await transact(run)
-    return web.json_response({"error": error} if error else result)
+    async with lock:
+        now = time.time()
+        s = online if mode == "online" else solo.get(uid, (None, 0))[0]
+        # تمرین را هر وقت بخواهی از نو شروع می‌کنی؛ آنلاین فقط بعد از پایان
+        if s is None or (action == "restart" and (mode == "solo" or s["winner"] is not None)):
+            s = game.new_state(mode)
+        game.resolve(s, now)
+        error = None
+        try:
+            if uid in s["players"]:
+                game.produce(s, uid, now)
+            apply(s, uid, action, a, now)
+        except game.GameError as e:
+            error = str(e)
+        notes = game.collect(s, now)
+        if mode == "online":
+            online = s
+        else:
+            solo[uid] = (s, now)
+            notes = []
+        result = {"error": error} if error else game.view(s, uid, now)
+    asyncio.create_task(notify(notes))
+    return web.json_response(result)
 
 
 async def shapes(_):
@@ -125,24 +140,38 @@ async def shapes(_):
 
 
 async def index(_):
-    return web.FileResponse(Path(__file__).parent / "static" / "index.html")
+    return web.FileResponse(Path(__file__).parent / "static" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 async def ticker():
+    saved, last = 0, None
     while True:
         try:
-            await transact(lambda s, now: None)
+            async with lock:
+                now = time.time()
+                game.resolve(online, now)
+                notes = game.collect(online, now)
+                data = json.dumps(online) if now - saved >= 10 else None
+                for uid in [u for u, (_, used) in solo.items() if now - used > 2 * 3600]:
+                    del solo[uid]
+            if data and data != last:  # فقط وقتی چیزی عوض شده
+                await pool.execute("UPDATE world SET data=$1 WHERE id=1", data)
+                saved, last = now, data
+            await notify(notes)
         except Exception as e:
-            print("tick failed:", e)
-        await asyncio.sleep(3)
+            print("tick failed:", repr(e))
+        await asyncio.sleep(2)
 
 
 async def main():
-    global pool
+    global pool, online
     await asyncio.to_thread(world.download)  # مرزهای واقعی
     pool = await asyncpg.create_pool(DB)
     await pool.execute("CREATE TABLE IF NOT EXISTS world (id int PRIMARY KEY, data text NOT NULL)")
     await pool.execute("INSERT INTO world VALUES (1, $1) ON CONFLICT DO NOTHING", json.dumps(game.new_state()))
+    online = json.loads(await pool.fetchval("SELECT data FROM world WHERE id=1"))
+    if online.get("v") != game.VERSION:
+        online = game.new_state()
     app = web.Application()
     app.add_routes([web.get("/", index), web.get("/map", shapes), web.post("/api", api)])
     runner = web.AppRunner(app)
