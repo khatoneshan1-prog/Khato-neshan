@@ -12,7 +12,7 @@
 html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#121d30,var(--bg) 68%);color:#e8ebf2;font:13px Vazirmatn,tahoma,sans-serif}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.card{position:fixed;left:10px;right:10px;background:var(--card);border:1px solid var(--line);border-radius:18px;backdrop-filter:blur(14px);box-shadow:0 10px 30px #0007}
+.card{position:fixed;left:10px;right:10px;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 6px 18px #0006}
 #top{top:8px;display:grid;grid-template-columns:repeat(4,1fr);padding:7px 0}
 .stat{display:flex;flex-direction:column;align-items:center;border-left:1px solid var(--line)}
 .stat:last-child{border:0}.stat b{display:flex;gap:4px;align-items:center;font-size:13px;white-space:nowrap}.stat svg{color:var(--acc);width:14px;height:14px}
@@ -54,9 +54,14 @@ input[type=text]{width:100%;font:inherit;font-size:16px;color:inherit;background
 <nav class="card"></nav>
 <script>
 const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand(); tg?.disableVerticalSwipes?.();
-const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d');
-const RAD = Math.PI / 180, fa = n => Number(n).toLocaleString('fa-IR', {maximumFractionDigits: 1});
-const money = m => m >= 1000 ? `${fa(Math.floor(m / 100) / 10)} میلیارد $` : `${fa(m)} میلیون $`;
+const $ = id => document.getElementById(id), cv = $('c'), screenCtx = cv.getContext('2d'), base = document.createElement('canvas');
+let g = screenCtx, baseKey = '', dataKey = '';
+const RAD = Math.PI / 180;
+let lang = null;
+try { lang = localStorage.getItem('lang'); } catch {}
+const L = (f, e) => lang === 'en' ? e : f;
+const fa = n => Number(n).toLocaleString(L('fa-IR', 'en-US'), {maximumFractionDigits: 1});
+const money = m => m >= 1000 ? `${fa(Math.floor(m / 100) / 10)} ${L('میلیارد $', 'B$')}` : `${fa(m)} ${L('میلیون $', 'M$')}`;
 const circle = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0`;
 const ICONS = {
   money: circle(12, 12, 9) + 'M15 9c-1-2-6-2-6 .5s6 2 6 4.500-5 2.500-6 .5M12 6v12',
@@ -77,7 +82,9 @@ const ICONS = {
   bomb: circle(10, 14, 7) + 'M15 9l3-3M18 3v2M21 6h-2',
   treasure: 'M3 10h18v10H3ZM3 10c0-4 3-6 9-6s9 2 9 6M10 10v4h4v-4'
 };
-const NAMES = {barracks: 'سربازخانه', factory: 'کارخانه', city: 'شهر', port: 'بندر', defense: 'پدافند', airbase: 'پایگاه هوایی', silo: 'سکوی موشک'};
+const KINDS = {barracks: ['سربازخانه', 'Barracks'], factory: ['کارخانه', 'Factory'], city: ['شهر', 'City'], port: ['بندر', 'Port'],
+  defense: ['پدافند', 'Defense'], airbase: ['پایگاه هوایی', 'Airbase'], silo: ['سکوی موشک', 'Silo']};
+const nameOf = k => L(...KINDS[k]);
 const PALETTE = ['#b5654a', '#5f7fa8', '#8a6a9e', '#b08d57', '#4f8a86', '#a85d70', '#7d8f69', '#6c6f9c', '#9c7a64', '#5c93a8', '#9a5f8a', '#6f8f8f'];
 let S, shapes, edges = [], mode = null, sel = null, placing = null, tab = 'map', amount = 200, countryName = '';
 let rot = 52, tilt = 25, zoom = 1, W, H, R, cx, cy, timer, touching = false, focused = false, lastTouch = 0, seenLog = null;
@@ -89,10 +96,17 @@ const since = () => (performance.now() - S.at) / 1000;
 
 // ---------- هندسه کره ----------
 const vec = (lon, lat) => [Math.cos(lat*RAD)*Math.sin(lon*RAD), Math.sin(lat*RAD), Math.cos(lat*RAD)*Math.cos(lon*RAD)];
+let tr = [], ca, sa, cb, sb;  // سینوس و کسینوس فقط وقتی کره بچرخد حساب می‌شوند
 function turn([x, y, z]) {
-  const a = rot*RAD, b = tilt*RAD;
-  const x1 = x*Math.cos(a) - z*Math.sin(a), z1 = x*Math.sin(a) + z*Math.cos(a);
-  return [x1, y*Math.cos(b) - z1*Math.sin(b), y*Math.sin(b) + z1*Math.cos(b)];
+  if (tr[0] !== rot || tr[1] !== tilt) { tr = [rot, tilt]; ca = Math.cos(rot*RAD); sa = Math.sin(rot*RAD); cb = Math.cos(tilt*RAD); sb = Math.sin(tilt*RAD); }
+  const x1 = x*ca - z*sa, z1 = x*sa + z*ca;
+  return [x1, y*cb - z1*sb, y*sb + z1*cb];
+}
+const ringCache = new WeakMap();
+function ringVec(ring) {
+  let v = ringCache.get(ring);
+  if (!v) ringCache.set(ring, v = ring.map(p => vec(p[0], p[1])));
+  return v;
 }
 function unproject(px, py) {  // نقطه لمس‌شده → طول و عرض جغرافیایی
   const x = (px - cx)/R, y = (cy - py)/R, q = 1 - x*x - y*y;
@@ -117,16 +131,15 @@ function along(route, t, height = 0) {
 }
 
 function path(ring) {
+  const pts = ringVec(ring).map(turn);
+  if (!pts.some(p => p[2] >= 0)) return false;  // پشت کره رسم نمی‌شود
   g.beginPath();
-  let seen = false;
-  ring.forEach((p, i) => {
-    let [x, y, z] = at(p[0], p[1]);
-    if (z >= 0) seen = true;
-    else { const k = Math.hypot(x, y) || 1; x /= k; y /= k; }
-    g[i ? 'lineTo' : 'moveTo'](...screen([x, y]));
+  pts.forEach(([x, y, z], i) => {
+    if (z < 0) { const k = Math.hypot(x, y) || 1; x /= k; y /= k; }
+    g[i ? 'lineTo' : 'moveTo'](cx + x*R, cy - y*R);
   });
   g.closePath();
-  return seen;
+  return true;
 }
 
 function glyph(name, x, y, size, col) {
@@ -146,14 +159,13 @@ const dot = (x, y, r, fill, alpha = 1) => { g.globalAlpha = Math.max(0, alpha); 
 const ring = (x, y, r, col, alpha, width = 2) => { g.globalAlpha = Math.max(0, alpha); g.strokeStyle = col; g.lineWidth = width; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.stroke(); g.globalAlpha = 1; };
 
 // ---------- نقاشی ----------
-function draw() {
-  const d = devicePixelRatio || 1, now = performance.now();
-  W = innerWidth; H = innerHeight;
-  if (cv.width !== W*d || cv.height !== H*d) { cv.width = W*d; cv.height = H*d; }
-  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);
-  R = Math.max(90, Math.min(W*0.46, (H - 400)*0.52)) * zoom; cx = W/2; cy = 94 + Math.max(90, (H - 400)/2);
+// لایه ثابت (کره، کشورها، مرزها، ساختمان‌ها) فقط وقتی چیزی عوض شود دوباره کشیده می‌شود
+function renderBase(d, moving) {
+  g = base.getContext('2d');
+  base.width = Math.round(W*d); base.height = Math.round(H*d);
+  g.setTransform(d, 0, 0, d, 0, 0);
   g.fillStyle = '#cdd5e4';
-  stars.forEach(([x, y, r], i) => { g.globalAlpha = r/3 + Math.sin(now/900 + i)*.12; g.fillRect(x*W, y*H, r, r); });
+  stars.forEach(([x, y, r]) => { g.globalAlpha = r/2.500; g.fillRect(x*W, y*H, r, r); });
   g.globalAlpha = 1;
   const glow = g.createRadialGradient(cx, cy, R*0.96, cx, cy, R*1.12);
   glow.addColorStop(0, 'rgba(120,160,205,.3)'); glow.addColorStop(1, 'rgba(120,160,205,0)');
@@ -161,28 +173,52 @@ function draw() {
   const sea = g.createRadialGradient(cx - R*0.35, cy - R*0.4, R*0.1, cx, cy, R);
   sea.addColorStop(0, '#2a4a6b'); sea.addColorStop(1, '#0c1828');
   g.fillStyle = sea; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
-  if (!shapes) return;
+  if (shapes) {
+    g.lineJoin = 'round';
+    shapes.forEach((rings, id) => {  // خاک هر بازیکن یکپارچه؛ خط درز با همان رنگ پوشانده می‌شود
+      const owner = S?.cells[id].owner, f = owner ? color(owner) : '#48565c';
+      rings.forEach(r => {
+        if (!path(r)) return;
+        g.fillStyle = f; g.fill();
+        g.strokeStyle = owner ? f : 'rgba(222,214,196,.22)'; g.lineWidth = owner ? 1 : .6; g.stroke();
+      });
+    });
+    if (S) drawBorders();
+    const shade = g.createRadialGradient(cx - R*0.35, cy - R*0.4, R*0.2, cx, cy, R*1.05);
+    shade.addColorStop(0, 'rgba(255,255,255,.07)'); shade.addColorStop(1, 'rgba(3,8,18,.45)');
+    g.fillStyle = shade; g.beginPath(); g.arc(cx, cy, Math.min(R, W + H), 0, 7); g.fill();
+    if (S && !moving) { drawBuildings(S.buildings); drawLabels(); }  // هنگام چرخاندن حذف می‌شوند تا روان بماند
+  }
+  g = screenCtx;
+}
+
+function draw() {
+  const now = performance.now(), moving = pointers.size > 0 && moved > 8;
+  const d = moving ? 1 : Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  if (cv.width !== Math.round(W*d) || cv.height !== Math.round(H*d)) { cv.width = Math.round(W*d); cv.height = Math.round(H*d); }
+  R = Math.max(90, Math.min(W*0.46, (H - 400)*0.52)) * zoom; cx = W/2; cy = 94 + Math.max(90, (H - 400)/2);
+  const key = [rot, tilt, zoom, W, H, d, moving, !!shapes, !!S, dataKey, sel, lang].join();
+  if (key !== baseKey) { baseKey = key; renderBase(d, moving); }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(base, 0, 0);
+  g.setTransform(d, 0, 0, d, 0, 0);
+  if (!S || !shapes) return;
   g.lineJoin = 'round';
-  const paint = (c, stroke, width, fill) => shapes[c.id].forEach(r => {
-    if (!path(r)) return;
-    if (fill) { g.fillStyle = fill; g.fill(); }
-    g.strokeStyle = stroke; g.lineWidth = width; g.stroke();
-  });
-  if (!S) return shapes.forEach((_, id) => paint({id}, 'rgba(222,214,196,.3)', .6, '#48565c'));  // صفحه منو
-  // خاک هر بازیکن یکپارچه رنگ می‌شود؛ خط درز با همان رنگ پوشانده می‌شود
-  S.cells.forEach(c => { const f = c.owner ? color(c.owner) : '#48565c'; paint(c, c.owner ? f : 'rgba(222,214,196,.22)', c.owner ? 1 : .6, f); });
-  drawBorders();
-  if (sel !== null) paint(S.cells[sel], '#fff', 2.500);
-  const shade = g.createRadialGradient(cx - R*0.35, cy - R*0.4, R*0.2, cx, cy, R*1.05);
-  shade.addColorStop(0, 'rgba(255,255,255,.07)'); shade.addColorStop(1, 'rgba(3,8,18,.45)');
-  g.fillStyle = shade; g.beginPath(); g.arc(cx, cy, Math.min(R, W + H), 0, 7); g.fill();
-  drawBuildings(now);
-  drawLabels();
+  drawParts();
+  if (shown.size && !moving) drawBuildings(S.buildings.filter(b => shown.has(b.cell)));  // روی خاک اشغال‌شده
+  if (sel !== null) shapes[sel].forEach(r => { if (path(r)) { g.strokeStyle = '#fff'; g.lineWidth = 2.500; g.stroke(); } });
   drawTreasure(now);
   drawMarches(now);
+  drawFront(now);
   drawBattles(now);
+  drawPlacing(now);
   drawEffects(now);
 }
+
+// آیا چیزی در حال حرکت است؟
+const busyScene = now => S && (S.marches.length || S.battles.length || placing || S.treasure !== null
+  || [...shown.values()].some(v => Math.abs(v.target - v.k) > .05)
+  || [...effects.values()].some(e => now - e.start < 4500));
 
 // هر پاره‌خط مرزی و کشورهایی که در آن شریک‌اند
 function indexEdges() {
@@ -210,12 +246,73 @@ function drawBorders() {  // فقط بین دو مالک متفاوت (یا سا
   });
 }
 
-function drawBuildings(now) {
+// ---------- تصرف تدریجی ----------
+const shown = new Map();  // پیشروی نمایش‌داده‌شده هر سرزمین، نرم به مقدار سرور نزدیک می‌شود
+
+function cap(lon, lat, r) {  // دایره کوچک روی سطح کره (r بر حسب درجه)
+  const c = vec(lon, lat), e = [Math.cos(lon*RAD), 0, -Math.sin(lon*RAD)];
+  const n = [c[1]*e[2] - c[2]*e[1], c[2]*e[0] - c[0]*e[2], c[0]*e[1] - c[1]*e[0]];
+  return Array.from({length: 12}, (_, i) => {
+    const a = i*Math.PI/6, k = Math.sin(r*RAD);
+    return screen(turn(c.map((x, j) => x*Math.cos(r*RAD) + k*(Math.cos(a)*e[j] + Math.sin(a)*n[j]))));
+  });
+}
+const trace = pts => { pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...p)); g.closePath(); };
+
+function stepParts() {
+  const live = new Map(S.parts.map(p => [p.cell, p]));
+  live.forEach((p, cell) => {
+    const old = shown.get(cell);
+    const k = old && old.uid === p.uid ? old.k : 0;
+    shown.set(cell, {...p, k, target: p.k});
+  });
+  shown.forEach((v, cell) => {
+    if (!live.has(cell)) v.target = 0;
+    v.k += (v.target - v.k) * .06;
+    if (S.cells[cell].owner === v.uid || (!live.has(cell) && v.k < .3)) shown.delete(cell);
+  });
+}
+
+function drawParts() {
+  stepParts();
+  shown.forEach((v, cell) => {
+    const c = S.cells[cell];
+    if (at(c.lon, c.lat)[2] < 0.05) return;
+    g.save();
+    g.beginPath();
+    shapes[cell].forEach(r => trace(r.map(p => { let [x, y, z] = at(p[0], p[1]); if (z < 0) { const k = Math.hypot(x, y) || 1; x /= k; y /= k; } return screen([x, y]); })));
+    g.clip();
+    const full = Math.floor(v.k), grains = v.pts.slice(0, full + 1).map((p, i) => [p, v.r * (i < full ? 1 : v.k - full)]);
+    [[1.8, '#f6ecd0'], [0, color(v.uid)]].forEach(([extra, fill]) => {  // دورخط، سپس رنگ: لبه یکپارچه
+      g.beginPath();
+      grains.forEach(([p, r]) => { if (r > 0) trace(cap(p[0], p[1], r + extra / R / RAD)); });
+      g.fillStyle = fill; g.fill();
+    });
+    g.restore();
+  });
+}
+
+function drawFront(now) {  // سربازها در خط مقدم
+  S.battles.forEach(b => {
+    const v = shown.get(b.cell);
+    if (!v || !(b.side || zoom > 1.700)) return;
+    const edge = Math.min(v.pts.length - 1, Math.floor(v.k));
+    for (let i = 0; i < 3; i++) {
+      const p = v.pts[Math.max(0, edge - i)], t = at(p[0], p[1]);
+      if (t[2] < .1) continue;
+      const [x, y] = screen(t);
+      soldier(x + Math.sin(now/300 + i*2)*3, y, .9, '#fff3d6', now/120 + i*2, 1);
+      if (Math.sin(now/90 + i*3) > .75) dot(x + 6, y - 3, 2.2, '#ffb35c');
+    }
+  });
+}
+
+function drawBuildings(list) {
   const size = Math.max(9, Math.min(22, 7 + zoom*3));
-  S.buildings.forEach(b => {
+  list.forEach(b => {
     const t = at(b.lon, b.lat); if (t[2] < 0.15) return;
     const [x, y] = screen(t);
-    glyph(b.kind, x, y, size, S.cells[b.cell].owner === S.me ? '#f4dfae' : '#cfd3dc');
+    glyph(b.kind, x, y, size, b.owner === S.me ? '#f4dfae' : '#cfd3dc');
   });
 }
 
@@ -230,7 +327,7 @@ function drawLabels() {
     if (main && key) named.add(c.owner);
     const [x, y] = screen(t);
     if (p && (main && key || sel === c.id)) label(p.name, x, y - 17, c.owner === S.me ? '#f4dfae' : '#eee8da');
-    if (sel === c.id) label(`مدافع: ${fa(c.guard)}`, x, y + 17, '#f3c58b');
+    if (sel === c.id) label(L(`مدافع: ${fa(c.guard)}`, `Defense: ${fa(c.guard)}`), x, y + 17, '#f3c58b');
   });
 }
 
@@ -306,6 +403,34 @@ function drawBattles(now) {
   });
 }
 
+function inLand(cell, [lon, lat]) {
+  return shapes[cell].some(r => r.reduce((hit, [x1, y1], i) => {
+    const [x2, y2] = r[(i + 1) % r.length];
+    return (y1 > lat) !== (y2 > lat) && lon < (x2 - x1)*(lat - y1)/(y2 - y1) + x1 ? !hit : hit;
+  }, false));
+}
+const apart = (a, b) => Math.hypot(...vec(...a).map((x, i) => x - vec(...b)[i])) / RAD;
+const spotOk = () => placing.action !== 'build' || placing.kind === 'port' ||
+  (inLand(placing.cell, placing.point) && !S.buildings.some(b => b.cell === placing.cell && apart([b.lon, b.lat], placing.point) < S.rules.spacing));
+
+function drawPlacing(now) {  // دایره موقت جای‌گذاری یا هدف‌گیری
+  if (!placing) return;
+  const strike = placing.action === 'strike';
+  const circle = (p, r, stroke, fill, dash) => {
+    if (at(p[0], p[1])[2] < .1) return;
+    g.beginPath(); trace(cap(p[0], p[1], r));
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    g.setLineDash(dash || []); g.lineDashOffset = -now/60; g.strokeStyle = stroke; g.lineWidth = 1.800; g.stroke(); g.setLineDash([]);
+  };
+  // محدوده آسیب یک موشک دور ساختمان‌های موجود
+  if (!strike) S.buildings.filter(b => b.cell === placing.cell).forEach(b => circle([b.lon, b.lat], S.rules.blast.missile, 'rgba(255,140,120,.5)', 'rgba(255,120,100,.1)', [3, 4]));
+  const ok = spotOk(), col = strike ? '#ff8a6a' : ok ? '#8fe0b0' : '#ff7a7f';
+  const r = strike ? S.rules.blast[placing.kind] : Math.max(S.rules.spacing, 9/R/RAD);
+  circle(placing.point, r * (1 + .06*Math.sin(now/220)), col, strike ? 'rgba(255,138,106,.22)' : ok ? 'rgba(143,224,176,.25)' : 'rgba(255,122,127,.25)', [6, 4]);
+  const [x, y] = screen(at(...placing.point));
+  glyph(strike ? 'bomb' : placing.kind, x, y, 17, col);
+}
+
 function drawEffects(now) {  // انفجارها
   effects.forEach((e, id) => {
     const life = {nuke: 4200, missile: 2200, intercept: 1400, capture: 1600}[e.kind], k = (now - e.start)/life;
@@ -332,7 +457,9 @@ function drawEffects(now) {  // انفجارها
 
 let last = 0;
 function animate(now) {
-  if (!document.hidden && now - last > 45) {
+  // وقتی صحنه ساکن است، نرخ رسم پایین می‌آید تا گوشی داغ و کند نشود
+  const gap = pointers.size ? 16 : busyScene(now) ? 33 : 200;
+  if (!document.hidden && now - last >= gap) {
     last = now; draw();
   }
   requestAnimationFrame(animate);
@@ -359,7 +486,7 @@ function pop(text, bad) {  // اعلان چندثانیه‌ای
   $('pops').append(e); setTimeout(() => e.remove(), 4000);
   while ($('pops').children.length > 2) $('pops').firstChild.remove();
 }
-const ago = s => s < 60 ? 'همین حالا' : `${fa(s/60|0)} دقیقه پیش`;
+const ago = s => s < 60 ? L('همین حالا', 'just now') : L(`${fa(s/60|0)} دقیقه پیش`, `${fa(s/60|0)} min ago`);
 const ask = text => new Promise(ok => tg?.isVersionAtLeast?.('6.2') && tg.initData ? tg.showConfirm(text, ok) : ok(confirm(text)));
 async function act(action, extra, done) {
   if (await call(action, extra)) { if (done) pop(done); tg?.HapticFeedback?.notificationOccurred('success'); return true; }
@@ -367,8 +494,8 @@ async function act(action, extra, done) {
 
 function slider(max) {
   amount = Math.max(1, Math.min(amount, max));
-  const num = el('b', {textContent: `${fa(amount)} سرباز`});
-  const input = el('input', {type: 'range', min: 1, max: Math.max(1, max), value: amount, oninput: e => { amount = +e.target.value; num.textContent = `${fa(amount)} سرباز`; }});
+  const num = el('b', {textContent: L(`${fa(amount)} سرباز`, `${fa(amount)} soldiers`)});
+  const input = el('input', {type: 'range', min: 1, max: Math.max(1, max), value: amount, oninput: e => { amount = +e.target.value; num.textContent = L(`${fa(amount)} سرباز`, `${fa(amount)} soldiers`); }});
   return el('div', {className: 'range'}, input, num);
 }
 
@@ -381,129 +508,156 @@ function zoomTo(id) {
 function startMode(m) { mode = m; S = null; sel = placing = null; seenLog = null; focused = false; zoom = 1; effects.clear(); hud(true); call('view'); }
 function menu() { mode = null; S = null; sel = placing = null; zoom = 1; hud(true); draw(); }
 
-const menuPanel = () => [title('خط‌ونشان', 'مسابقه ۱۵ دقیقه‌ای'),
-  hint('در پایان زمان، کسی برنده است که بیشترین درصد خاک را دارد.'),
-  wide('تمرین با ربات‌ها', () => startMode('solo')),
-  wide('مسابقه آنلاین', () => startMode('online'), 'primary'),
-  hint('برای یادگیری، اول تمرین را امتحان کن.')];
+function setLang(l) {
+  lang = l; try { localStorage.setItem('lang', l); } catch {}
+  document.documentElement.lang = l; document.documentElement.dir = L('rtl', 'ltr');
+  nav(); hud(true);
+}
+const langPanel = () => [title('زبان / Language', ''), wide('فارسی', () => setLang('fa')), wide('English', () => setLang('en'), 'primary')];
+
+const menuPanel = () => [title(L('خط‌ونشان', 'Khat-o-Neshan'), L('مسابقه ۱۵ دقیقه‌ای', '15 minute match')),
+  hint(L('در پایان زمان، کسی برنده است که بیشترین درصد خاک را دارد.', 'Whoever holds the most land when time runs out wins.')),
+  wide(L('تمرین با ربات‌ها', 'Practice vs bots'), () => startMode('solo')),
+  wide(L('مسابقه آنلاین', 'Online match'), () => startMode('online'), 'primary'),
+  hint(L('برای یادگیری، اول تمرین را امتحان کن.', 'New here? Try practice first.')),
+  wide('زبان / Language', () => { lang = null; hud(true); }, '')];
 
 function joinPanel() {
   const c = sel === null ? null : S.cells[sel], free = c && !c.owner;
   const none = S.cells.every(x => x.owner);
-  if (none) return [title('جای خالی نیست', ''), hint('همه سرزمین‌ها گرفته شده‌اند.'),
-    mode === 'solo' ? wide('تمرین تازه', () => act('restart')) : null, wide('بازگشت', menu, '')];
-  const input = el('input', {type: 'text', maxLength: 20, placeholder: 'نام کشورت', value: countryName, oninput: e => countryName = e.target.value});
-  return [title(mode === 'solo' ? 'تمرین با ربات‌ها' : 'مسابقه آنلاین', 'کشورت را بساز'), input,
-    hint(!c ? 'کره را بچرخان و یک سرزمین آزاد را لمس کن.' : !free ? 'این سرزمین گرفته شده است.' : c.coast ? 'سرزمین آزاد و ساحلی (امکان بندر)' : 'سرزمین آزاد و بدون ساحل'),
-    wide('شروع از این سرزمین', () => act('join', {name: countryName, cell: sel}, 'کشورت ساخته شد'), 'gold', !free),
-    wide('بازگشت', menu, '')];
+  if (none) return [title(L('جای خالی نیست', 'No room left'), ''), hint(L('همه سرزمین‌ها گرفته شده‌اند.', 'All territories are taken.')),
+    mode === 'solo' ? wide(L('تمرین تازه', 'New practice'), () => act('restart')) : null, wide(L('بازگشت', 'Back'), menu, '')];
+  const input = el('input', {type: 'text', maxLength: 20, placeholder: L('نام کشورت', 'Country name'), value: countryName, oninput: e => countryName = e.target.value});
+  return [title(mode === 'solo' ? L('تمرین با ربات‌ها', 'Practice vs bots') : L('مسابقه آنلاین', 'Online match'), L('کشورت را بساز', 'Create your country')), input,
+    hint(!c ? L('کره را بچرخان و یک سرزمین آزاد را لمس کن.', 'Spin the globe and tap a free territory.') : !free ? L('این سرزمین گرفته شده است.', 'This territory is taken.') : c.coast ? L('سرزمین آزاد و ساحلی (امکان بندر)', 'Free coastal territory (port allowed)') : L('سرزمین آزاد و بدون ساحل', 'Free inland territory')),
+    wide(L('شروع از این سرزمین', 'Start here'), () => act('join', {name: countryName, cell: sel}, L('کشورت ساخته شد', 'Your country is ready')), 'gold', !free),
+    wide(L('بازگشت', 'Back'), menu, '')];
 }
 
 function overPanel() {
-  return [title('مسابقه تمام شد', S.winner ? `برنده: ${S.winner}` : 'بدون برنده'),
-    ...S.ranking.slice(0, 5).map((id, i) => row(id, `${fa(i + 1)}. ${S.players[id].name}`, el('b', {textContent: `${fa(S.players[id].percent)}٪`}))),
-    wide('مسابقه تازه', async () => { if (await act('restart')) { sel = null; zoom = 1; focused = false; } }),
-    wide('بازگشت', menu, '')];
+  return [title(L('مسابقه تمام شد', 'Match over'), S.winner ? L(`برنده: ${S.winner}`, `Winner: ${S.winner}`) : L('بدون برنده', 'No winner')),
+    ...S.ranking.slice(0, 5).map((id, i) => row(id, `${fa(i + 1)}. ${S.players[id].name}`, el('b', {textContent: `${fa(S.players[id].percent)}${L('٪', '%')}`}))),
+    wide(L('مسابقه تازه', 'New match'), async () => { if (await act('restart')) { sel = null; zoom = 1; focused = false; } }),
+    wide(L('بازگشت', 'Back'), menu, '')];
 }
 
 function placingPanel() {
-  const what = placing.action === 'build' ? NAMES[placing.kind] : placing.kind === 'nuke' ? 'هدف بمب' : 'هدف موشک';
-  return [title(what, 'محل را انتخاب کن'),
-    hint(placing.kind === 'port' ? 'کنار ساحل خاک خودت را لمس کن.' : placing.action === 'build' ? 'هر نقطه‌ای از این سرزمین را که می‌خواهی لمس کن. با فاصله بساز تا با یک موشک همه نابود نشوند.' : 'ساختمانی را که می‌خواهی نابود کنی لمس کن.'),
-    hint('با دو انگشت می‌توانی بزرگ‌نمایی کنی.'),
-    wide('انصراف', () => { placing = null; hud(true); }, '')];
+  const strike = placing.action === 'strike';
+  const what = !strike ? nameOf(placing.kind) : placing.kind === 'nuke' ? L('هدف بمب', 'Nuke target') : L('هدف موشک', 'Missile target');
+  const confirmSpot = () => {
+    const p = placing;
+    act(p.action, {cell: p.cell, kind: p.kind, lon: p.point[0], lat: p.point[1]}, strike ? L('پرتاب شد', 'Launched') : L(`${nameOf(p.kind)} ساخته شد`, `${nameOf(p.kind)} built`))
+      .then(ok => { if (ok) { placing = null; hud(true); } });
+  };
+  return [title(what, L('دایره را جابه‌جا کن', 'Move the circle')),
+    hint(placing.kind === 'port' ? L('کنار ساحل خاک خودت را لمس کن؛ بندر روی ساحل می‌نشیند.', 'Tap near your coast; the port snaps to the shore.')
+      : strike ? L('دایره، محدوده انفجار است.', 'The circle is the blast area.')
+      : L('روی خاک خودت لمس کن. دایره‌های قرمز محدوده آسیب یک موشک‌اند.', 'Tap your land. Red circles show one missile\'s damage area.')),
+    wide(strike ? L('پرتاب', 'Launch') : L('همین‌جا بساز', 'Build here'), confirmSpot, 'gold', !spotOk()),
+    wide(L('انصراف', 'Cancel'), () => { placing = null; hud(true); }, '')];
 }
 
 function battlePanel(b) {
   const total = (b.a + b.d) || 1, mine = b.side;
-  return [title('نبرد در جریان', mine === 'a' ? 'تو مهاجمی' : mine === 'd' ? 'تو مدافعی' : 'نبرد دیگران'),
+  return [title(L('نبرد در جریان', 'Battle'), mine === 'a' ? L('تو مهاجمی', 'You attack') : mine === 'd' ? L('تو مدافعی', 'You defend') : L('نبرد دیگران', 'Others at war')),
     el('div', {className: 'meter'}, el('div', {style: `width:${b.a/total*100}%;background:#a8484a`}), el('div', {style: `width:${b.d/total*100}%;background:#5f7fa8`})),
-    el('div', {className: 'title'}, el('small', {textContent: `مهاجم: ${fa(b.a)}`}), el('small', {textContent: `مدافع: ${fa(b.d)}`})),
+    el('div', {className: 'title'}, el('small', {textContent: L(`مهاجم: ${fa(b.a)}`, `Attacker: ${fa(b.a)}`)}), el('small', {textContent: L(`مدافع: ${fa(b.d)}`, `Defender: ${fa(b.d)}`)})),
     mine ? slider(S.my.soldiers) : null,
-    mine ? el('div', {className: 'grid'}, btn('army', 'نیروی کمکی', () => act('reinforce', {cell: b.cell, n: amount}, 'نیرو رسید'), 'gold', !S.my.soldiers),
-      mine === 'a' ? btn('log', 'عقب‌نشینی', () => act('retreat', {cell: b.cell}, 'عقب‌نشینی شد'), '', false, '۸۰٪ برمی‌گردند') : null) : null];
+    mine ? el('div', {className: 'grid'}, btn('army', L('نیروی کمکی', 'Reinforce'), () => act('reinforce', {cell: b.cell, n: amount}, L('نیرو رسید', 'Reinforced')), 'gold', !S.my.soldiers),
+      mine === 'a' ? btn('log', L('عقب‌نشینی', 'Retreat'), () => act('retreat', {cell: b.cell}, L('عقب‌نشینی شد', 'Retreated')), '', false, L('۸۰٪ برمی‌گردند', '80% return')) : null) : null];
 }
 
 function buildPanel(c) {
   const count = S.buildings.filter(b => b.cell === c.id).length;
-  return [title('خاک تو', `${fa(count)} از ${fa(S.rules.slots)} زیرساخت · مدافع ${fa(c.guard)}`),
+  return [title(L('خاک تو', 'Your land'), L(`${fa(count)} از ${fa(S.rules.slots)} زیرساخت · مدافع ${fa(c.guard)}`, `${fa(count)}/${fa(S.rules.slots)} buildings · defense ${fa(c.guard)}`)),
     el('div', {className: 'grid four'}, ...Object.entries(S.rules.buildings).map(([kind, cost]) =>
-      btn(kind, NAMES[kind], () => { placing = {action: 'build', kind, cell: c.id}; zoomTo(c.id); hud(true); }, '',
+      btn(kind, nameOf(kind), () => { placing = {action: 'build', kind, cell: c.id, point: [c.lon, c.lat]}; zoomTo(c.id); hud(true); }, '',
         count >= S.rules.slots || S.my.money < cost || (kind === 'port' && !c.coast), money(cost).replace(' $', '$'))))];
+}
+
+function counterPanel(c, part) {  // بخشی از خاک تو دست دشمن است
+  const enemy = S.players[part.uid]?.name || '';
+  return [title(L('بخشی از خاکت اشغال شده', 'Part of your land is occupied'), enemy),
+    slider(S.my.soldiers),
+    wide(L('ضدحمله', 'Counter-attack'), () => act('attack', {cell: c.id, kind: 'land', n: amount}, L('نیروها حرکت کردند', 'Troops are moving')), 'primary', !S.my.soldiers),
+    ...buildPanel(c)];
 }
 
 function targetPanel(c) {
   const p = c.owner && S.players[c.owner], my = S.my, r = S.rules;
-  const betrayOk = async () => !p?.friend || await ask(`${p.name} دوست توست. خیانت می‌کنی؟`);
+  const betrayOk = async () => !p?.friend || await ask(L(`${p.name} دوست توست. خیانت می‌کنی؟`, `${p.name} is your ally. Betray?`));
   const attack = (kind, text, ok, why, icon) => btn(icon, text, async () => {
-    if (await betrayOk()) act('attack', {cell: c.id, kind, n: kind === 'air' ? Math.min(amount, r.air) : amount}, 'نیروها حرکت کردند');
-  }, 'primary', !ok || p?.shield || !my.soldiers || my.money < r.attacks[kind], !ok ? why : r.attacks[kind] ? money(r.attacks[kind]) : 'رایگان');
+    if (await betrayOk()) act('attack', {cell: c.id, kind, n: kind === 'air' ? Math.min(amount, r.air) : amount}, L('نیروها حرکت کردند', 'Troops are moving'));
+  }, 'primary', !ok || p?.shield || !my.soldiers || my.money < r.attacks[kind], !ok ? why : r.attacks[kind] ? money(r.attacks[kind]) : L('رایگان', 'Free'));
   const strike = (kind, text) => btn('bomb', text, async () => {
     if (!await betrayOk()) return;
-    placing = {action: 'strike', kind, cell: c.id}; zoomTo(c.id); hud(true);
-  }, '', !my.has.silo || p?.shield || my.money < r.strikes[kind], my.has.silo ? money(r.strikes[kind]) : 'نیاز به سکو');
-  return [title(p ? p.name : 'سرزمین بی‌طرف', p?.shield ? 'زیر سپر' : p?.friend ? 'دوست تو' : c.coast ? 'ساحلی' : 'بدون ساحل'),
-    hint(p ? `مدافع این سرزمین: ${fa(c.guard)} · کل ارتش آماده: ${fa(p.soldiers)}` : `مدافع محلی: ${fa(c.guard)}`),
+    placing = {action: 'strike', kind, cell: c.id, point: [c.lon, c.lat]}; zoomTo(c.id); hud(true);
+  }, '', !my.has.silo || p?.shield || my.money < r.strikes[kind], my.has.silo ? money(r.strikes[kind]) : L('نیاز به سکو', 'Needs silo'));
+  return [title(p ? p.name : L('سرزمین بی‌طرف', 'Neutral land'), p?.shield ? L('زیر سپر', 'Shielded') : p?.friend ? L('دوست تو', 'Your ally') : c.coast ? L('ساحلی', 'Coastal') : L('بدون ساحل', 'Inland')),
+    hint(p ? L(`مدافع این سرزمین: ${fa(c.guard)} · کل ارتش آماده: ${fa(p.soldiers)}`, `Defenders here: ${fa(c.guard)} · reserve army: ${fa(p.soldiers)}`) : L(`مدافع محلی: ${fa(c.guard)}`, `Local defenders: ${fa(c.guard)}`)),
     slider(my.soldiers),
     el('div', {className: 'grid'},
-      attack('land', 'زمینی', c.near, 'همسایه نیست', 'attack'),
-      attack('sea', 'دریایی', c.coast && my.has.port, c.coast ? 'نیاز به بندر' : 'ساحل ندارد', 'port'),
-      attack('air', 'هوایی', my.has.airbase, 'نیاز به پایگاه', 'plane'),
-      p ? strike('missile', 'موشک') : null, p ? strike('nuke', 'بمب اتمی') : null,
-      p && !p.friend ? btn('friend', p.offered ? 'قبول دوستی' : p.asked ? 'فرستاده شد' : 'دوستی', () => act('friend', {other: c.owner}, 'ثبت شد'), '', p.asked) : null)];
+      attack('land', L('زمینی', 'Land'), c.near, L('همسایه نیست', 'Not adjacent'), 'attack'),
+      attack('sea', L('دریایی', 'Sea'), c.coast && my.has.port, c.coast ? L('نیاز به بندر', 'Needs port') : L('ساحل ندارد', 'No coast'), 'port'),
+      attack('air', L('هوایی', 'Air'), my.has.airbase, L('نیاز به پایگاه', 'Needs airbase'), 'plane'),
+      p ? strike('missile', L('موشک', 'Missile')) : null, p ? strike('nuke', L('بمب اتمی', 'Nuke')) : null,
+      p && !p.friend ? btn('friend', p.offered ? L('قبول دوستی', 'Accept') : p.asked ? L('فرستاده شد', 'Sent') : L('دوستی', 'Ally'), () => act('friend', {other: c.owner}, L('ثبت شد', 'Done')), '', p.asked) : null)];
 }
 
 function homePanel() {
   const my = S.my;
-  const ops = [...S.battles.filter(b => b.side).map(b => [b.cell, `نبرد: ${fa(b.a)} در برابر ${fa(b.d)}`, 'attack']),
-    ...S.marches.filter(m => m.mine || m.enemy).map(m => [m.cell, `${m.mine ? 'عملیات تو' : `حمله ${m.who}`} · ${fa(Math.max(0, Math.ceil(m.left - since())))} ثانیه`, m.n ? 'army' : 'bomb'])];
-  return [title(my.name, `درآمد: ${money(my.income)} هر ${fa(S.rules.tick)} ثانیه`),
-    hint(`رشد ارتش ${fa(my.growth)} (سقف ${fa(my.cap)}) · کالا ${fa(my.goods)}، فروش داخلی ${fa(my.home)}، صادرات ${fa(my.export)}`),
-    my.goods > my.home + my.export ? hint('کالای فروش‌نرفته داری: شهر بساز یا دوست پیدا کن.') : null,
+  const ops = [...S.battles.filter(b => b.side).map(b => [b.cell, L(`نبرد: ${fa(b.a)} در برابر ${fa(b.d)}`, `Battle: ${fa(b.a)} vs ${fa(b.d)}`), 'attack']),
+    ...S.marches.filter(m => m.mine || m.enemy).map(m => [m.cell, `${m.mine ? L('عملیات تو', 'Your operation') : L(`حمله ${m.who}`, `Attack by ${m.who}`)} · ${fa(Math.max(0, Math.ceil(m.left - since())))} ${L('ثانیه', 's')}`, m.n ? 'army' : 'bomb'])];
+  return [title(my.name, L(`درآمد: ${money(my.income)} هر ${fa(S.rules.tick)} ثانیه`, `Income: ${money(my.income)} every ${fa(S.rules.tick)}s`)),
+    hint(L(`رشد ارتش ${fa(my.growth)} (سقف ${fa(my.cap)}) · کالا ${fa(my.goods)}، فروش داخلی ${fa(my.home)}، صادرات ${fa(my.export)}`, `Army growth ${fa(my.growth)} (cap ${fa(my.cap)}) · goods ${fa(my.goods)}, sold ${fa(my.home)}, exported ${fa(my.export)}`)),
+    my.goods > my.home + my.export ? hint(L('کالای فروش‌نرفته داری: شهر بساز یا دوست پیدا کن.', 'Unsold goods: build a city or find allies.')) : null,
     ...ops.map(([cell, text, icon]) => el('div', {className: 'item', onclick: () => select(cell, true)}, ico(icon), el('span', {textContent: text}))),
-    ops.length ? null : hint('در خاک خودت بساز، یا یک سرزمین دیگر را لمس کن و حمله کن.')];
+    ops.length ? null : hint(L('در خاک خودت بساز، یا یک سرزمین دیگر را لمس کن و حمله کن.', 'Build on your land, or tap another territory and attack.'))];
 }
 
 function mapPanel() {
   if (sel === null) return homePanel();
   const c = S.cells[sel], b = S.battles.find(x => x.cell === sel);
-  return b ? battlePanel(b) : c.owner === S.me ? buildPanel(c) : targetPanel(c);
+  const part = S.parts.find(p => p.cell === sel);
+  if (b) return battlePanel(b);
+  if (c.owner === S.me && part && part.uid !== S.me) return counterPanel(c, part);
+  return c.owner === S.me ? buildPanel(c) : targetPanel(c);
 }
 
 const row = (id, text, ...extra) => el('div', {className: 'item'}, el('span', {className: 'dot', style: `background:${color(id)}`}), el('span', {textContent: text}), ...extra);
 function friendPanel() {
   const others = Object.entries(S.players).filter(([id]) => id !== S.me).sort((a, b) => b[1].offered - a[1].offered || b[1].friend - a[1].friend);
-  return others.length ? others.map(([id, p]) => row(id, `${p.name} · ${fa(p.soldiers)} سرباز${p.friend ? ' · دوست' : ''}`,
-    ...(p.friend ? [btn('log', 'لغو', async () => await ask('پیمان دوستی لغو شود؟') && act('break', {other: id}, 'پیمان لغو شد'))]
-      : p.offered ? [btn('friend', 'قبول', () => act('friend', {other: id}), 'gold'), btn('log', 'رد', () => act('decline', {other: id}, 'رد شد'))]
-      : [btn('friend', p.asked ? 'فرستاده شد' : 'دوستی', () => act('friend', {other: id}, 'پیشنهاد فرستاده شد'), '', p.asked)])))
-    : [hint('هنوز بازیکن دیگری وارد نشده است.')];
+  return others.length ? others.map(([id, p]) => row(id, L(`${p.name} · ${fa(p.soldiers)} سرباز${p.friend ? ' · دوست' : ''}`, `${p.name} · ${fa(p.soldiers)} soldiers${p.friend ? ' · ally' : ''}`),
+    ...(p.friend ? [btn('log', L('لغو', 'End'), async () => await ask(L('پیمان دوستی لغو شود؟', 'End this alliance?')) && act('break', {other: id}, L('پیمان لغو شد', 'Alliance ended')))]
+      : p.offered ? [btn('friend', L('قبول', 'Accept'), () => act('friend', {other: id}), 'gold'), btn('log', L('رد', 'Reject'), () => act('decline', {other: id}, L('رد شد', 'Rejected')))]
+      : [btn('friend', p.asked ? L('فرستاده شد', 'Sent') : L('دوستی', 'Ally'), () => act('friend', {other: id}, L('پیشنهاد فرستاده شد', 'Offer sent')), '', p.asked)])))
+    : [hint(L('هنوز بازیکن دیگری وارد نشده است.', 'No other players yet.'))];
 }
 const rankPanel = () => [
   ...Object.entries(S.players).sort((a, b) => b[1].size - a[1].size || b[1].soldiers - a[1].soldiers)
-    .map(([id, p], i) => row(id, `${fa(i + 1)}. ${p.name}${id === S.me ? ' (تو)' : p.bot ? ' · ربات' : ''}`, el('small', {textContent: `${fa(p.soldiers)} سرباز`}), el('b', {textContent: `${fa(p.percent)}٪`}))),
-  mode === 'solo' ? wide('تمرین از نو', async () => await ask('تمرین از اول شروع شود؟') && act('restart'), '') : null,
-  wide('خروج به منو', menu, '')];
-const logPanel = () => S.log.length ? S.log.map(([, s, text]) => el('div', {className: 'item'}, el('span', {textContent: text}), el('small', {textContent: ago(s)}))) : [hint('هنوز خبری نیست.')];
+    .map(([id, p], i) => row(id, `${fa(i + 1)}. ${p.name}${id === S.me ? L(' (تو)', ' (you)') : p.bot ? L(' · ربات', ' · bot') : ''}`, el('small', {textContent: L(`${fa(p.soldiers)} سرباز`, `${fa(p.soldiers)} soldiers`)}), el('b', {textContent: `${fa(p.percent)}${L('٪', '%')}`}))),
+  mode === 'solo' ? wide(L('تمرین از نو', 'Restart practice'), async () => await ask(L('تمرین از اول شروع شود؟', 'Restart practice?')) && act('restart'), '') : null,
+  wide(L('خروج به منو', 'Main menu'), menu, '')];
+const logPanel = () => S.log.length ? S.log.map(([, s, text]) => el('div', {className: 'item'}, el('span', {textContent: text}), el('small', {textContent: ago(s)}))) : [hint(L('هنوز خبری نیست.', 'No news yet.'))];
 
 const stat = (icon, value, text) => el('div', {className: 'stat'}, el('b', {}, ico(icon), el('span', {textContent: value})), el('small', {textContent: text}));
 function clock() {
   if (!S || S.left === null) return $('bar').replaceChildren();
-  const left = Math.max(0, Math.ceil(S.left - (S.over ? 0 : since()))), two = n => fa(n).padStart(2, '۰');
+  const left = Math.max(0, Math.ceil(S.left - (S.over ? 0 : since()))), two = n => fa(n).padStart(2, L('۰', '0'));
   $('bar').replaceChildren(el('div', {className: 'pill', textContent: `${two(left/60|0)}:${two(left % 60)}`}),
     el('span'));
 }
 
 function hud(force) {
   const my = S?.my;
-  $('top').replaceChildren(...(my ? [stat('money', money(my.money).replace(' $', ''), 'دلار'), stat('army', fa(my.soldiers), 'سرباز'), stat('land', `${fa(my.percent)}٪`, 'خاک جهان'), stat('rank', fa(my.rank), 'رتبه')]
-    : [el('div', {style: 'grid-column:1/-1;text-align:center;padding:5px;font-weight:800', textContent: 'خط‌ونشان'})]));
+  $('top').replaceChildren(...(my ? [stat('money', money(my.money).replace(' $', ''), L('دلار', 'Money')), stat('army', fa(my.soldiers), L('سرباز', 'Soldiers')), stat('land', `${fa(my.percent)}${L('٪', '%')}`, L('خاک جهان', 'World land')), stat('rank', fa(my.rank), L('رتبه', 'Rank'))]
+    : [el('div', {style: 'grid-column:1/-1;text-align:center;padding:5px;font-weight:800', textContent: L('خط‌ونشان', 'Khat-o-Neshan')})]));
   document.querySelector('nav').style.visibility = my && !S.over ? 'visible' : 'hidden';
   clock();
   // وقتی کاربر مشغول تایپ یا کشیدن لغزنده است، پنل را عوض نکن
   if (!force && (touching || document.activeElement?.type === 'text')) return;
   const top = $('sheet').scrollTop;
-  const panel = !mode ? menuPanel : !S ? () => [hint('در حال اتصال…'), wide('بازگشت', menu, '')] : S.over ? overPanel : !my ? joinPanel
+  const panel = !lang ? langPanel : !mode ? menuPanel : !S ? () => [hint(L('در حال اتصال…', 'Connecting…')), wide(L('بازگشت', 'Back'), menu, '')] : S.over ? overPanel : !my ? joinPanel
     : placing ? placingPanel : {map: mapPanel, friend: friendPanel, rank: rankPanel, log: logPanel}[tab];
   $('sheet').replaceChildren(...panel().filter(Boolean));
   $('sheet').scrollTop = top;
@@ -514,7 +668,7 @@ function select(id, move) {
   nav(); document.activeElement?.blur(); $('sheet').scrollTop = 0; hud(true);
 }
 function nav() {
-  const tabs = [['map', 'land', 'نقشه'], ['friend', 'friend', 'دیپلماسی'], ['rank', 'rank', 'رتبه‌بندی'], ['log', 'log', 'گزارش‌ها']];
+  const tabs = [['map', 'land', L('نقشه', 'Map')], ['friend', 'friend', L('دیپلماسی', 'Diplomacy')], ['rank', 'rank', L('رتبه‌بندی', 'Ranking')], ['log', 'log', L('گزارش‌ها', 'Reports')]];
   document.querySelector('nav').replaceChildren(...tabs.map(([id, icon, text]) => el('button', {className: tab === id ? 'on' : '', onclick: () => {
     if (tab === id && id === 'map') { sel = null; zoom = 1; }
     tab = id; placing = null; nav(); $('sheet').scrollTop = 0; hud(true);
@@ -527,7 +681,7 @@ addEventListener('pointercancel', () => touching = false);
 function absorb(d) {
   const first = seenLog === null;
   const newest = d.log.length ? d.log[0][0] : 0;
-  if (!first) d.log.filter(e => e[0] > seenLog).slice(0, 3).reverse().forEach(e => pop(e[2], /هشدار|خیانت|آژیر|رد کرد|شکست|فتح کرد/.test(e[2])));
+  if (!first) d.log.filter(e => e[0] > seenLog).slice(0, 3).reverse().forEach(e => pop(e[2], /هشدار|خیانت|آژیر|رد کرد|شکست|فتح کرد|Warning|Betrayal|alert|rejected|failed|conquered one/.test(e[2])));
   seenLog = Math.max(newest, seenLog || 0);
   d.events.forEach(e => {
     // فتح و انفجارهای دیگران (به جز بمب اتمی) نمایش داده نمی‌شود
@@ -544,7 +698,7 @@ async function call(action, extra = {}) {
   if (!forMode) return false;
   try {
     const r = await fetch('/api', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({initData: tg?.initData || '', mode: forMode, action, ...extra})});
+      body: JSON.stringify({initData: tg?.initData || '', mode: forMode, lang, action, ...extra})});
     const d = await r.json();
     if (forMode !== mode) return false;
     if (d.error) { pop(d.error, true); return false; }
@@ -552,11 +706,13 @@ async function call(action, extra = {}) {
     if (action === 'restart') { seenLog = null; sel = placing = null; effects.clear(); focused = false; tab = 'map'; nav(); }
     absorb(d);
     S = d; S.at = performance.now();
+    dataKey = JSON.stringify([d.me, d.mode, d.cells.map(c => c.owner), d.buildings.map(b => [b.id, b.owner]),
+      Object.entries(d.players).map(([i, p]) => [i, p.name]), sel !== null && d.cells[sel].guard]);
     if (!S.my) placing = null;
     if (!focused) { const home = S.cells.find(c => c.owner === S.me); if (home) { rot = home.lon; tilt = home.lat; focused = true; } }
     if (action === 'join') { document.activeElement?.blur(); sel = null; }
     hud(action !== 'view'); return true;
-  } catch (err) { console.error(err); pop('ارتباط برقرار نشد', true); return false; }
+  } catch (err) { console.error(err); pop(L('ارتباط برقرار نشد', 'Connection failed'), true); return false; }
 }
 
 // ---------- لمس ----------
@@ -578,12 +734,7 @@ cv.onpointerup = e => {
   if (moved > 8 || !S || !shapes) return;
   const geo = unproject(e.clientX, e.clientY);
   if (!geo) return;
-  if (placing) {
-    const p = placing;
-    act(p.action, {cell: p.cell, kind: p.kind, lon: geo[0], lat: geo[1]}, p.action === 'build' ? `${NAMES[p.kind]} ساخته شد` : 'پرتاب شد')
-      .then(ok => { if (ok) { placing = null; hud(true); } });
-    return;
-  }
+  if (placing) { placing.point = geo; hud(true); return; }
   const d = devicePixelRatio || 1, front = S.cells.filter(c => at(c.lon, c.lat)[2] > 0);
   let best = front.find(c => shapes[c.id].some(r => path(r) && g.isPointInPath(e.clientX*d, e.clientY*d)))?.id;
   if (best === undefined) {  // کشورهای خیلی کوچک: نزدیک‌ترین مرکز
@@ -594,8 +745,9 @@ cv.onpointerup = e => {
 };
 cv.onwheel = e => { lastTouch = performance.now(); zoom = clampZoom(zoom * (1 - e.deltaY*.001)); };
 
-nav(); hud(true); requestAnimationFrame(animate);
-fetch('/map').then(r => r.json()).then(m => { shapes = m; indexEdges(); }).catch(() => pop('نقشه بارگذاری نشد', true));
+if (lang) setLang(lang); else { nav(); hud(true); }
+requestAnimationFrame(animate);
+fetch('/map').then(r => r.json()).then(m => { shapes = m; indexEdges(); }).catch(() => pop(L('نقشه بارگذاری نشد', 'Map failed to load'), true));
 let polled = 0;
 setInterval(() => {
   clock();
