@@ -7,7 +7,8 @@ from world import COAST, NEAR, SHORE, TILES, angle, contains, sea_route
 VERSION = 7
 
 # ---------- تنظیمات (زمان‌ها به ثانیه) ----------
-MATCH = 60 * 60             # طول مسابقه
+MATCH = 15 * 60             # طول مسابقه
+JOIN_WINDOW = 60            # مهلت ورود به مسابقه آنلاین
 TICK = 3                    # تولید سرباز و پول
 ROUND = 1.5                 # دور نبرد
 SHIELD = 45
@@ -22,23 +23,27 @@ SLOTS = 6                   # حداکثر زیرساخت در هر سرزمین
 SPACING = 0.6               # حداقل فاصله دو ساختمان (درجه)
 BUILDINGS = {"barracks": 1500, "factory": 2000, "city": 3000, "port": 4000, "defense": 5000,
              "airbase": 8000, "silo": 12000}
-ATTACKS = {"land": (0, 10), "sea": (1000, 20), "air": (1500, 12)}    # هزینه، زمان
-STRIKES = {"missile": (4000, 8, 2.5), "nuke": (15000, 15, 7)}        # هزینه، زمان، شعاع انفجار
+ATTACKS = {"land": (0, 6), "sea": (1000, 12), "air": (1500, 8)}    # هزینه، زمان
+STRIKES = {"missile": (3000, 6, 2.5), "nuke": (10000, 10, 7)}        # هزینه، زمان، شعاع انفجار
 AIR_CAPACITY = 500
 NEUTRAL_GARRISON = 120
 MILITIA = 50
 BARRACKS_GUARD = 150
 DEFENSE_RELOAD = 30
 PRISONERS = 10              # درصد نیروی بازنده که به برنده می‌پیوندد
-BOTS = 30
+BOTS = 12
 BOT_STEP = 2
-TREASURE_EVERY, TREASURE = 75, 5000
+TREASURE_EVERY, TREASURE = 90, 5000
 BOT_NAMES = ["آریا", "البرز", "سهند", "کارون", "دماوند", "زاگرس", "هیرکان", "پارس", "ماد", "خزر", "سپهر", "توران",
              "آتروپات", "کویر", "ارگ", "شاهین", "پلنگ", "سیمرغ", "کاوه", "رستم", "آرش", "نیمروز", "باختر", "خاور",
              "مهر", "تیر", "بهرام", "کیوان", "ناهید", "اختر"]
 
 
 class GameError(Exception):
+    pass
+
+
+class LateJoin(GameError):
     pass
 
 
@@ -119,6 +124,8 @@ def add_bots(s, now):
 def join(s, uid, name, cell, now):
     if s["end"] is not None and (s["winner"] is not None or now >= s["end"]):
         raise GameError("این مسابقه تمام شده؛ مسابقه تازه را شروع کن")
+    if s["mode"] == "online" and s["end"] is not None and now > s["end"] - MATCH + JOIN_WINDOW:
+        raise LateJoin("جنگ شروع شده است. وقتی عضوگیری بعدی باز شود خبرت می‌کنیم.")
     if uid in s["players"] and (cells_of(s, uid) or any(m["from"] == uid for m in s["marches"] + s["battles"])):
         raise GameError("تو الان در بازی هستی")
     name = " ".join(str(name).split())[:20]
@@ -222,7 +229,7 @@ def betray(s, uid, owner):
     key = pair(uid, owner)
     if key in s["friends"]:
         s["friends"].remove(key)
-        announce(s, f"خیانت! {s['players'][uid]['name']} پیمان دوستی با {s['players'][owner]['name']} را زیر پا گذاشت.")
+        tell(s, owner, f"خیانت! {s['players'][uid]['name']} پیمان دوستی با تو را زیر پا گذاشت.")
     s["offers"] = [o for o in s["offers"] if set(o) != {uid, owner}]
 
 
@@ -295,7 +302,7 @@ def strike(s, uid, cell, kind, lon, lat, now):
     s["marches"].append({"id": seq(s), "from": uid, "src": src, "cell": cell, "n": 0, "kind": kind, "route": route,
                          "travel": travel, "at": now + travel})
     if kind == "nuke":
-        announce(s, f"آژیر خطر: {p['name']} بمب اتمی به سمت {s['players'][owner]['name']} پرتاب کرد.")
+        tell(s, owner, f"آژیر خطر: {p['name']} بمب اتمی به سمت خاک تو پرتاب کرد.")
     else:
         tell(s, owner, f"هشدار: موشک {p['name']} در راه است.")
 
@@ -536,7 +543,6 @@ def bots_step(s, now):
 def spawn_treasure(s):
     free = [c for c in range(len(TILES)) if str(c) not in s["cells"]] or list(range(len(TILES)))
     s["treasure"] = {"cell": random.choice(free)}
-    announce(s, "گنج تازه‌ای روی نقشه ظاهر شد. هر که آن سرزمین را فتح کند، برنده‌اش می‌شود.")
 
 
 def ranking(s):
