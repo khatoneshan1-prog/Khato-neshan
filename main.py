@@ -6,8 +6,9 @@ from pathlib import Path
 
 import asyncpg
 from aiogram import Bot, Dispatcher
-from aiogram.filters import CommandStart
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
+from aiogram.filters import Command, CommandStart
+from aiogram.types import (BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp,
+                           Message, WebAppInfo)
 from aiohttp import web
 
 import game
@@ -20,7 +21,7 @@ bot = Bot(TOKEN)
 dp = Dispatcher()
 lock = asyncio.Lock()  # فقط یک نسخه (replica) اجرا شود
 pool = None
-KB = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🗺 باز کردن نقشه", web_app=WebAppInfo(url=URL))]])
+KB = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="ورود به میدان نبرد", web_app=WebAppInfo(url=URL))]])
 
 
 async def transact(fn):
@@ -39,6 +40,7 @@ async def transact(fn):
             error = str(e)
         notes = [(uid, t) for uid, p in state["players"].items() for t in p["inbox"]]
         for p in state["players"].values():
+            p["log"] = (p.get("log", []) + [[now, t] for t in p["inbox"]])[-20:]  # گزارش‌ها
             p["inbox"] = []
         await pool.execute("UPDATE world SET data=$1 WHERE id=1", json.dumps(state))
     for uid, text in notes:
@@ -49,9 +51,30 @@ async def transact(fn):
     return result, error
 
 
+WELCOME = (
+    "<b>خط‌ونشان</b>\n"
+    "<i>نبرد قلمرو روی کره زمین</i>\n\n"
+    "سرزمین خودت را بگیر، ارتش و کارخانه بساز، پیمان صلح ببند "
+    "و هر وقت زورت رسید مرزها را جابه‌جا کن."
+)
+HELP = (
+    "<b>راهنمای بازی</b>\n\n"
+    "<b>اقتصاد</b>  هر سرزمین ساعتی غذا یا آهن می‌دهد. کارخانه تولیدش را سه برابر می‌کند.\n"
+    "<b>ارتش</b>  هر سرباز: ۲ غذا و ۱ آهن.\n"
+    "<b>حمله</b>  فقط به همسایه. ارتش یک ساعت بعد می‌رسد.\n"
+    "<b>صلح</b>  دو طرف باید قبول کنند.\n"
+    "<b>سپر</b>  تازه‌واردها ۴۸ ساعت امن‌اند، تا وقتی خودشان به بازیکنی حمله نکنند."
+)
+
+
 @dp.message(CommandStart())
 async def start(m: Message):
-    await m.answer("به «مرز» خوش آمدی! کشورت را بساز و گسترش بده.", reply_markup=KB)
+    await m.answer(WELCOME, reply_markup=KB, parse_mode="HTML")
+
+
+@dp.message(Command("help"))
+async def help_(m: Message):
+    await m.answer(HELP, reply_markup=KB, parse_mode="HTML")
 
 
 async def api(request: web.Request):
@@ -115,6 +138,9 @@ async def main():
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", 8080))).start()
     task = asyncio.create_task(ticker())
+    await bot.set_my_commands([BotCommand(command="start", description="شروع بازی"),
+                               BotCommand(command="help", description="راهنما")])
+    await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="نقشه", web_app=WebAppInfo(url=URL)))
     await dp.start_polling(bot)
 
 
