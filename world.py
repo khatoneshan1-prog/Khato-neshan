@@ -1,35 +1,14 @@
-"""کره زمین: مرز ساده‌شده خشکی‌ها (طول، عرض) و تقسیم آن به سرزمین."""
+"""مرزهای واقعی کشورها از فایل GeoJSON (داده Natural Earth). هر کشور یک سرزمین است."""
+import json
 import math
+import os
+import urllib.request
 
-LAND = [
- # آمریکای شمالی
- [(-168,66),(-156,71),(-125,70),(-95,72),(-80,68),(-95,60),(-82,52),(-78,62),(-64,60),(-56,52),(-66,45),(-75,38),(-81,31),(-80,25),(-84,30),(-97,28),(-97,20),(-87,21),(-88,16),(-83,9),(-78,8),(-92,15),(-105,20),(-115,30),(-124,40),(-124,48),(-135,58),(-150,61),(-165,55),(-158,60),(-168,66)],
- # گرینلند
- [(-55,60),(-43,60),(-20,70),(-18,80),(-40,83),(-65,80),(-55,70)],
- # آمریکای جنوبی
- [(-78,8),(-62,11),(-50,0),(-35,-6),(-39,-15),(-48,-26),(-58,-35),(-65,-42),(-69,-53),(-75,-50),(-71,-30),(-70,-18),(-81,-5),(-78,8)],
- # آفریقا
- [(-17,15),(-10,30),(-6,36),(10,37),(20,32),(33,31),(37,22),(43,12),(51,12),(40,-3),(40,-15),(33,-26),(27,-34),(18,-35),(12,-18),(9,-1),(9,4),(-8,4),(-17,12)],
- # اوراسیا
- [(-9,37),(-9,43),(-2,44),(-5,48),(8,54),(8,57),(12,55),(20,55),(30,60),(22,60),(18,63),(12,56),(5,58),(5,62),(15,69),(28,71),(40,67),(60,69),(73,73),(105,77),(130,72),(160,70),(180,68),(180,65),(163,60),(162,52),(156,51),(155,59),(140,54),(141,46),(129,35),(122,40),(122,30),(110,20),(106,10),(100,13),(104,1),(98,8),(94,16),(90,22),(80,15),(77,8),(72,20),(66,25),(57,26),(50,30),(48,30),(56,24),(59,22),(52,17),(43,13),(34,28),(35,36),(27,37),(26,41),(23,36),(19,42),(13,45),(18,40),(16,38),(8,44),(3,43),(-2,37),(-9,37)],
- # بریتانیا، ژاپن، ماداگاسکار
- [(-6,50),(2,52),(-2,58),(-6,58),(-4,54)],
- [(130,31),(140,35),(145,44),(141,45),(136,37),(130,34)],
- [(44,-25),(47,-25),(50,-15),(49,-12),(44,-17)],
- # اندونزی و گینه نو
- [(95,5),(106,-6),(103,-5),(95,3)], [(109,1),(117,7),(119,1),(116,-4),(110,-3)], [(131,-1),(150,-6),(147,-10),(138,-8)],
- # استرالیا و نیوزیلند
- [(113,-22),(122,-18),(130,-12),(137,-12),(142,-11),(146,-19),(153,-28),(150,-37),(140,-38),(131,-31),(115,-35),(113,-22)],
- [(167,-46),(174,-41),(178,-38),(173,-35),(172,-44)],
-]
+URL = os.getenv("MAP_URL", "https://datahub.io/core/geo-boundaries-world-110m/_r/-/countries.geojson")
 
-
-def inside(lon, lat, poly):
-    hit = False
-    for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
-        if (y1 > lat) != (y2 > lat) and lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
-            hit = not hit
-    return hit
+SHAPES = []   # برای هر سرزمین: لیست حلقه‌های مرزی [(طول، عرض)]
+TILES = []    # نقطه مرکز هر سرزمین
+NEAR = []     # همسایه‌ها
 
 
 def vec(lon, lat):
@@ -37,31 +16,52 @@ def vec(lon, lat):
     return (math.cos(b) * math.sin(a), math.sin(b), math.cos(b) * math.cos(a))
 
 
-def build(n=800):
-    tiles = []
-    golden = math.pi * (3 - math.sqrt(5))
-    for i in range(n):
-        lat = math.degrees(math.asin(1 - 2 * (i + 0.5) / n))
-        lon = math.degrees((i * golden) % (2 * math.pi)) - 180
-        if any(inside(lon, lat, p) for p in LAND):
-            tiles.append((round(lon, 2), round(lat, 2)))
-    pts = [vec(*t) for t in tiles]
-    dist = lambda a, b: math.dist(pts[a], pts[b])
-    ids = range(len(tiles))
-    near = [set(j for j in ids if j != i and dist(i, j) < 0.19) for i in ids]
-    # جزیره‌ها با نزدیک‌ترین مسیر دریایی وصل می‌شوند
+def load(data):
+    SHAPES.clear(), TILES.clear(), NEAR.clear()
+    points = []  # نقاط مرزی هر سرزمین
+    for f in data["features"]:
+        geo = f.get("geometry") or {}
+        if geo.get("type") not in ("Polygon", "MultiPolygon"):
+            continue
+        polys = geo["coordinates"] if geo["type"] == "MultiPolygon" else [geo["coordinates"]]
+        rings = [[(round(p[0], 2), round(p[1], 2)) for p in poly[0]] for poly in polys]
+        if max(lat for r in rings for _, lat in r) < -60:  # جنوبگان
+            continue
+        main = max(rings, key=len)
+        x, y, z = (sum(c) / len(main) for c in zip(*(vec(*p) for p in main)))
+        TILES.append((round(math.degrees(math.atan2(x, z)), 2), round(math.degrees(math.atan2(y, math.hypot(x, z))), 2)))
+        SHAPES.append(rings)
+        points.append({p for r in rings for p in r})
+    if len(SHAPES) < 2:
+        raise ValueError("فایل نقشه معتبر نیست")
+    ids = range(len(SHAPES))
+    # همسایه = داشتن نقطه مرزی مشترک
+    NEAR.extend({j for j in ids if j != i and points[i] & points[j]} for i in ids)
+    # جزیره‌ها و قاره‌های جدا با نزدیک‌ترین مسیر دریایی وصل می‌شوند
+    vs = [[vec(*p) for p in s] for s in points]
+    cache = {}
+
+    def gap(a, b):
+        if (a, b) not in cache:
+            cache[a, b] = min(math.dist(p, q) for p in vs[a] for q in vs[b])
+        return cache[a, b]
+
     while True:
         seen, stack = {0}, [0]
         while stack:
-            for j in near[stack.pop()]:
+            for j in NEAR[stack.pop()]:
                 if j not in seen:
                     seen.add(j)
                     stack.append(j)
-        if len(seen) == len(tiles):
-            return tiles, near
-        a, b = min(((a, b) for a in seen for b in ids if b not in seen), key=lambda p: dist(*p))
-        near[a].add(b)
-        near[b].add(a)
+        if len(seen) == len(SHAPES):
+            return
+        a, b = min(((a, b) for a in seen for b in ids if b not in seen), key=lambda p: gap(*p))
+        NEAR[a].add(b)
+        NEAR[b].add(a)
 
 
-TILES, NEAR = build()
+def download():
+    req = urllib.request.Request(URL, headers={"User-Agent": "khatoneshan-game"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        load(json.load(r))
+    print(f"map loaded: {len(SHAPES)} territories")
