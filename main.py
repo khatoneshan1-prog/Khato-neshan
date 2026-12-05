@@ -101,7 +101,7 @@ async def ticker():
             await transact(lambda s, now: None)
         except Exception as e:
             print("tick failed:", e)
-        await asyncio.sleep(900)
+        await asyncio.sleep(30)
 
 
 async def main():
