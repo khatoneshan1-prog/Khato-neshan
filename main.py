@@ -7,9 +7,9 @@ from pathlib import Path
 
 import asyncpg
 from aiogram import Bot, Dispatcher
-from aiogram.filters import Command, CommandStart
-from aiogram.types import (BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp,
-                           Message, WebAppInfo)
+from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.types import (BotCommand, BotCommandScopeChat, BufferedInputFile, InlineKeyboardButton,
+                           InlineKeyboardMarkup, MenuButtonCommands, MenuButtonWebApp, Message, WebAppInfo)
 from aiohttp import web
 
 import game
@@ -19,22 +19,25 @@ from auth import verify
 TOKEN = os.environ["BOT_TOKEN"]
 URL = os.environ["WEBAPP_URL"]
 DB = os.environ["DATABASE_URL"]
+ADMIN = int(os.getenv("ADMIN_ID") or 0)
 bot = Bot(TOKEN)
 dp = Dispatcher()
 lock = asyncio.Lock()  # فقط یک نسخه (replica) اجرا شود
 pool = None
 online = None          # مسابقه آنلاین (در دیتابیس هم ذخیره می‌شود)
-solo = {}              # تمرین با ربات، فقط در حافظه: uid -> (state, آخرین استفاده)
+solo = {}              # تمرین با ربات: uid -> (state, آخرین استفاده)
+meta = {"users": {}, "banned": [], "waiting": [], "backup_day": ""}
+saved = {}             # آخرین نسخه ذخیره‌شده هر کلید
 KB = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="ورود به میدان نبرد", web_app=WebAppInfo(url=URL))]])
 
 WELCOME = (
     "<b>خط‌ونشان</b>\n"
     "<i>نبرد قلمرو روی کره زمین</i>\n\n"
-    "کشورت را انتخاب کن، زیرساخت بساز، متحد پیدا کن و در یک ساعت بیشترین خاک را بگیر."
+    "کشورت را انتخاب کن، زیرساخت بساز، متحد پیدا کن و در ۱۵ دقیقه بیشترین خاک را بگیر."
 )
 HELP = (
     "<b>راهنمای بازی</b>\n\n"
-    "<b>حالت‌ها</b>  تمرین با ربات‌ها یا مسابقه آنلاین. هر مسابقه ۶۰ دقیقه است.\n"
+    "<b>حالت‌ها</b>  تمرین با ربات‌ها یا مسابقه آنلاین. هر مسابقه ۱۵ دقیقه است.\n"
     "<b>زیرساخت</b>  نوع را انتخاب کن و محلش را روی خاک خودت لمس کن. پخششان کن.\n"
     "<b>سربازخانه</b>  رشد ارتش و دفاع آن سرزمین را بیشتر می‌کند.\n"
     "<b>حمله</b>  زمینی از مرز، دریایی با بندر، هوایی با پایگاه.\n"
@@ -45,12 +48,158 @@ HELP = (
 
 @dp.message(CommandStart())
 async def start(m: Message):
+    if str(m.from_user.id) in meta["banned"]:
+        return
+    now = int(time.time())
+    meta["users"].setdefault(str(m.from_user.id), {"first": now, "last": now, "name": m.from_user.first_name})
     await m.answer(WELCOME, reply_markup=KB, parse_mode="HTML")
 
 
 @dp.message(Command("help"))
 async def help_(m: Message):
     await m.answer(HELP, reply_markup=KB, parse_mode="HTML")
+
+
+@dp.message(Command("myid"))
+async def myid(m: Message):
+    await m.answer(f"شناسه تو: {m.from_user.id}")
+
+
+# ---------- مدیریت (فقط ADMIN_ID) ----------
+def is_admin(m: Message):
+    return bool(ADMIN) and m.from_user.id == ADMIN and m.chat.type == "private"
+
+
+ADMIN_COMMANDS = [("stats", "آمار بات"), ("ban", "مسدود کردن: /ban 123"), ("unban", "رفع مسدودی: /unban 123"),
+                  ("banlist", "فهرست مسدودها"), ("broadcast", "پیام همگانی: /broadcast متن"),
+                  ("backup", "دریافت فایل اطلاعات"), ("endmatch", "پایان مسابقه آنلاین"), ("reset", "ریست همه بازی‌ها")]
+
+
+def stats_text():
+    now = time.time()
+    users = meta["users"].values()
+    running = online["end"] is not None and online["winner"] is None
+    return "\n".join([
+        f"کل کاربران: {len(users)}",
+        f"فعال در ۲۴ ساعت: {sum(now - u['last'] < 86400 for u in users)}",
+        f"کاربر تازه در ۲۴ ساعت: {sum(now - u['first'] < 86400 for u in users)}",
+        f"مسابقه آنلاین: {'در جریان' if running else 'منتظر شروع'}، {len(online['players'])} بازیکن",
+        f"در صف عضوگیری: {len(meta['waiting'])}",
+        f"تمرین‌های در حافظه: {len(solo)}",
+        f"مسدودها: {len(meta['banned'])}",
+    ])
+
+
+@dp.message(Command("stats"), is_admin)
+async def stats(m: Message):
+    await m.answer(stats_text())
+
+
+@dp.message(Command("ban"), is_admin)
+async def ban(m: Message, command: CommandObject):
+    uid = (command.args or "").strip()
+    if not uid.isdigit() or int(uid) == ADMIN:
+        return await m.answer("مثال: /ban 123456789")
+    async with lock:
+        if uid not in meta["banned"]:
+            meta["banned"].append(uid)
+        for cell, owner in list(online["cells"].items()):
+            if owner == uid:
+                del online["cells"][cell]
+        online["marches"] = [x for x in online["marches"] if x["from"] != uid]
+        online["battles"] = [x for x in online["battles"] if uid not in (x["from"], x["owner"])]
+    await save()
+    await m.answer(f"{uid} مسدود شد.")
+
+
+@dp.message(Command("unban"), is_admin)
+async def unban(m: Message, command: CommandObject):
+    uid = (command.args or "").strip()
+    if uid not in meta["banned"]:
+        return await m.answer("این شناسه مسدود نیست.")
+    meta["banned"].remove(uid)
+    await save()
+    await m.answer(f"{uid} آزاد شد.")
+
+
+@dp.message(Command("banlist"), is_admin)
+async def banlist(m: Message):
+    await m.answer("\n".join(meta["banned"]) or "فهرست خالی است.")
+
+
+@dp.message(Command("broadcast"), is_admin)
+async def broadcast(m: Message, command: CommandObject):
+    if not command.args:
+        return await m.answer("مثال: /broadcast مسابقه تازه شروع شد")
+    sent = 0
+    for uid in list(meta["users"]):
+        if uid in meta["banned"]:
+            continue
+        try:
+            await bot.send_message(int(uid), command.args)
+            sent += 1
+        except Exception as e:
+            print("broadcast failed:", e)
+        await asyncio.sleep(0.05)  # محدودیت سرعت تلگرام
+    await m.answer(f"برای {sent} نفر فرستاده شد.")
+
+
+async def send_backup():
+    await save()
+    rows = await pool.fetch("SELECT key, data FROM kv")
+    data = {"online": online, **{r["key"]: json.loads(r["data"]) for r in rows}}
+    name = time.strftime("backup-%Y-%m-%d.json", time.gmtime(time.time() + 12600))
+    await bot.send_document(ADMIN, BufferedInputFile(json.dumps(data, ensure_ascii=False).encode(), name))
+
+
+@dp.message(Command("backup"), is_admin)
+async def backup(m: Message):
+    await send_backup()
+
+
+@dp.message(Command("endmatch"), is_admin)
+async def endmatch(m: Message):
+    async with lock:
+        if online["end"] is None or online["winner"] is not None:
+            return await m.answer("مسابقه‌ای در جریان نیست.")
+        online["end"] = time.time()
+    await m.answer("مسابقه تمام می‌شود.")
+
+
+@dp.message(Command("reset"), is_admin)
+async def reset(m: Message, command: CommandObject):
+    global online
+    if command.args != "yes":
+        return await m.answer("همه بازی‌ها پاک می‌شوند (کاربران و مسدودها می‌مانند). برای تأیید: /reset yes")
+    await send_backup()  # قبل از پاک کردن، نسخه پشتیبان
+    async with lock:
+        online = game.new_state()
+        solo.clear()
+        meta["waiting"] = []
+        await pool.execute("DELETE FROM kv WHERE key LIKE 'solo:%'")
+        for key in [k for k in saved if k.startswith("solo:")]:
+            del saved[key]
+    await save()
+    await m.answer("ریست شد.")
+
+
+async def put(key, data):
+    if saved.get(key) == data:
+        return
+    if key == "online":
+        await pool.execute("UPDATE world SET data=$1 WHERE id=1", data)
+    else:
+        await pool.execute("INSERT INTO kv VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET data=$2", key, data)
+    saved[key] = data
+
+
+async def save():
+    """هر چیزی که عوض شده در دیتابیس نوشته می‌شود."""
+    async with lock:
+        items = [("online", json.dumps(online)), ("meta", json.dumps(meta))]
+        items += [(f"solo:{uid}", json.dumps(s)) for uid, (s, _) in solo.items()]
+        for key, data in items:
+            await put(key, data)
 
 
 last_sent = {}
@@ -109,9 +258,17 @@ async def api(request: web.Request):
     if not user:
         return web.json_response({"error": "از داخل تلگرام وارد شو"}, status=401)
     uid = str(user["id"])
+    if uid in meta["banned"]:
+        return web.json_response({"error": "دسترسی تو مسدود شده است"}, status=403)
 
     async with lock:
         now = time.time()
+        info = meta["users"].setdefault(uid, {"first": now, "last": now})
+        info["last"], info["name"] = int(now), user.get("first_name", "")
+        if mode == "solo" and uid not in solo:  # بعد از آپدیت، تمرین از دیتابیس برمی‌گردد
+            data = await pool.fetchval("SELECT data FROM kv WHERE key=$1", f"solo:{uid}")
+            if data and json.loads(data).get("v") == game.VERSION:
+                solo[uid] = (json.loads(data), now)
         s = online if mode == "online" else solo.get(uid, (None, 0))[0]
         # تمرین را هر وقت بخواهی از نو شروع می‌کنی؛ آنلاین فقط بعد از پایان
         if s is None or (action == "restart" and (mode == "solo" or s["winner"] is not None)):
@@ -122,6 +279,10 @@ async def api(request: web.Request):
             if uid in s["players"]:
                 game.produce(s, uid, now)
             apply(s, uid, action, a, now)
+        except game.LateJoin as e:
+            error = str(e)
+            if uid not in meta["waiting"]:
+                meta["waiting"].append(uid)
         except game.GameError as e:
             error = str(e)
         notes = game.collect(s, now)
@@ -144,20 +305,33 @@ async def index(_):
 
 
 async def ticker():
-    saved, last = 0, None
+    last_save = 0
     while True:
         try:
             async with lock:
                 now = time.time()
                 game.resolve(online, now)
                 notes = game.collect(online, now)
-                data = json.dumps(online) if now - saved >= 10 else None
-                for uid in [u for u, (_, used) in solo.items() if now - used > 2 * 3600]:
-                    del solo[uid]
-            if data and data != last:  # فقط وقتی چیزی عوض شده
-                await pool.execute("UPDATE world SET data=$1 WHERE id=1", data)
-                saved, last = now, data
+                waiting = []
+                if online["winner"] is not None and meta["waiting"]:
+                    waiting, meta["waiting"] = meta["waiting"], []
             await notify(notes)
+            for uid in waiting:
+                try:
+                    await bot.send_message(int(uid), "عضوگیری مسابقه تازه باز شد. وارد شو و کشورت را بگیر.", reply_markup=KB)
+                except Exception as e:
+                    print("notify failed:", e)
+            if now - last_save >= 10:
+                await save()
+                last_save = now
+                # تمرین‌های بیکار از حافظه خارج می‌شوند (در دیتابیس می‌مانند)
+                for uid in [u for u, (_, used) in solo.items() if now - used > 1800]:
+                    del solo[uid]
+                    saved.pop(f"solo:{uid}", None)
+            day = time.strftime("%Y-%m-%d", time.gmtime(now + 12600))       # وقت تهران
+            if ADMIN and time.gmtime(now + 12600).tm_hour == 2 and meta["backup_day"] != day:
+                await send_backup()
+                meta["backup_day"] = day
         except Exception as e:
             print("tick failed:", repr(e))
         await asyncio.sleep(2)
@@ -169,6 +343,8 @@ async def main():
     pool = await asyncpg.create_pool(DB)
     await pool.execute("CREATE TABLE IF NOT EXISTS world (id int PRIMARY KEY, data text NOT NULL)")
     await pool.execute("INSERT INTO world VALUES (1, $1) ON CONFLICT DO NOTHING", json.dumps(game.new_state()))
+    await pool.execute("CREATE TABLE IF NOT EXISTS kv (key text PRIMARY KEY, data text NOT NULL)")
+    meta.update(json.loads(await pool.fetchval("SELECT data FROM kv WHERE key='meta'") or "{}"))
     online = json.loads(await pool.fetchval("SELECT data FROM world WHERE id=1"))
     if online.get("v") != game.VERSION:
         online = game.new_state()
@@ -181,7 +357,18 @@ async def main():
     await bot.set_my_commands([BotCommand(command="start", description="شروع بازی"),
                                BotCommand(command="help", description="راهنما")])
     await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="نقشه", web_app=WebAppInfo(url=URL)))
-    await dp.start_polling(bot)
+    if ADMIN:
+        try:  # منوی آبی ادمین: فهرست دستورها
+            commands = [("start", "شروع بازی"), ("help", "راهنما")] + ADMIN_COMMANDS
+            await bot.set_my_commands([BotCommand(command=c, description=d) for c, d in commands],
+                                      scope=BotCommandScopeChat(chat_id=ADMIN))
+            await bot.set_chat_menu_button(chat_id=ADMIN, menu_button=MenuButtonCommands())
+        except Exception as e:
+            print("admin menu failed (first send /start to the bot):", e)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await save()  # هنگام آپدیت، آخرین وضعیت ذخیره می‌شود
 
 
 if __name__ == "__main__":
