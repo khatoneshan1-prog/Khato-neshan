@@ -10,6 +10,8 @@ SHIELD = 48 * HOUR
 TRAVEL = HOUR               # زمان رسیدن ارتش
 PEACE_COOLDOWN = HOUR       # بعد از لغو صلح
 NEUTRAL_DEFENSE = 3
+SOLDIERS_PER_LAND = 2       # سرباز خودکار در ساعت، برای هر سرزمین
+ARMY_CAP_PER_LAND = 20      # سقف ارتش
 
 
 class GameError(Exception):
@@ -65,19 +67,10 @@ def produce(s, uid, now):
         return
     for c in cells_of(s, uid):
         p[resource(c)] += (15 if c in s["factories"] else 5) * hours
+    lands = len(cells_of(s, uid))
+    grown = min(p["soldiers"] + SOLDIERS_PER_LAND * lands * hours, ARMY_CAP_PER_LAND * lands)
+    p["soldiers"] = max(p["soldiers"], grown)
     p["updated"] += hours * HOUR
-
-
-def recruit(s, uid, n, now):
-    produce(s, uid, now)
-    p = player(s, uid)
-    if n <= 0 or not cells_of(s, uid):
-        raise GameError("درخواست نامعتبر")
-    if p["food"] < 2 * n or p["iron"] < n:
-        raise GameError("منابع کافی نیست")
-    p["food"] -= 2 * n
-    p["iron"] -= n
-    p["soldiers"] += n
 
 
 def attack(s, uid, cell, n, now):
@@ -87,7 +80,8 @@ def attack(s, uid, cell, n, now):
     owner = s["cells"].get(str(cell))
     if owner == uid:
         raise GameError("این خانه مال خودت است")
-    if not any(s["cells"].get(str(x)) == uid for x in neighbors(cell)):
+    src = next((x for x in neighbors(cell) if s["cells"].get(str(x)) == uid), None)
+    if src is None:
         raise GameError("فقط به همسایه می‌توانی حمله کنی")
     if n <= 0 or n > p["soldiers"]:
         raise GameError("سرباز کافی نداری")
@@ -101,7 +95,7 @@ def attack(s, uid, cell, n, now):
         p["shield"] = 0  # حمله‌کننده سپرش را از دست می‌دهد
         s["players"][owner]["inbox"].append(f"{p['name']} به سمت کشورت لشکر فرستاد!")
     p["soldiers"] -= n
-    s["marches"].append({"from": uid, "cell": cell, "n": n, "at": now + TRAVEL})
+    s["marches"].append({"from": uid, "src": src, "cell": cell, "n": n, "at": now + TRAVEL})
 
 
 def resolve(s, now):
@@ -200,15 +194,17 @@ def view(s, uid, now):
         "me": uid,
         "my": {k: me[k] for k in ("food", "iron", "soldiers")} if me else None,
         "stats": {"lands": len(cells_of(s, uid)), "factories": sum(c in s["factories"] for c in cells_of(s, uid)),
+                  "soldier_rate": SOLDIERS_PER_LAND * len(cells_of(s, uid)),
+                  "army_cap": ARMY_CAP_PER_LAND * len(cells_of(s, uid)),
                   **{r + "_rate": sum(15 if c in s["factories"] else 5 for c in cells_of(s, uid) if resource(c) == r)
                      for r in ("food", "iron")},
                   "shield": max(0, int(me["shield"] - now))} if me else None,
-        "rules": {"factory": FACTORY_COST, "bomb": BOMB_COST, "bomb_factories": BOMB_FACTORIES},
+        "rules": {"travel": TRAVEL, "factory": FACTORY_COST, "bomb": BOMB_COST, "bomb_factories": BOMB_FACTORIES},
         "log": [[int(now - t), text] for t, text in reversed(me.get("log", []))] if me else [],
         "cells": [{"id": c, "lon": lon, "lat": lat, "res": resource(c), "owner": s["cells"].get(str(c)),
                    "factory": c in s["factories"], "near": c in {n for m in cells_of(s, uid) for n in NEAR[m]}}
                   for c, (lon, lat) in enumerate(TILES)],
-        "marches": [{"cell": m["cell"], "mine": m["from"] == uid, "left": max(0, int(m["at"] - now))}
+        "marches": [{"cell": m["cell"], "src": m.get("src", m["cell"]), "n": m["n"], "mine": m["from"] == uid, "left": max(0, int(m["at"] - now))}
                     for m in s["marches"] if m["from"] == uid or s["cells"].get(str(m["cell"])) == uid],
         "players": {i: {"name": p["name"], "shield": p["shield"] > now, "peace": pair(uid, i) in s["peace"],
                         "offered": [i, uid] in s["offers"], "size": len(cells_of(s, i))} for i, p in s["players"].items()},
