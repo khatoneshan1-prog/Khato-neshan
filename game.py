@@ -1,5 +1,10 @@
 """قوانین بازی «مرز». بدون وابستگی خارجی."""
-W, H = 8, 7                 # ۵۶ خانه
+from world import LAND, NEAR, TILES, vec
+
+VERSION = 2
+FACTORY_COST = (40, 40)     # غذا، آهن
+BOMB_COST = (150, 150)
+BOMB_FACTORIES = 3
 HOUR = 3600
 SHIELD = 48 * HOUR
 TRAVEL = HOUR               # زمان رسیدن ارتش
@@ -12,18 +17,15 @@ class GameError(Exception):
 
 
 def new_state():
-    return {"players": {}, "cells": {}, "marches": [], "offers": [], "peace": [], "cooldown": {}}
+    return {"v": VERSION, "factories": [], "players": {}, "cells": {}, "marches": [], "offers": [], "peace": [], "cooldown": {}}
 
 
 def neighbors(c):
-    x, y = c % W, c // W
-    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        if 0 <= x + dx < W and 0 <= y + dy < H:
-            yield (y + dy) * W + x + dx
+    return NEAR[c]
 
 
 def resource(c):
-    return "food" if (c % W + c // W) % 2 == 0 else "iron"
+    return "food" if c % 2 == 0 else "iron"
 
 
 def cells_of(s, uid):
@@ -45,12 +47,12 @@ def join(s, uid, name, now):
         return
     if any(m["from"] == uid for m in s["marches"]):
         raise GameError("صبر کن ارتشت برسد")
-    free = [c for c in range(W * H) if str(c) not in s["cells"]]
+    free = [c for c in range(len(TILES)) if str(c) not in s["cells"]]
     if not free:
         raise GameError("نقشه پر است")
-    # دورترین خانه آزاد از بقیه
-    taken = [int(c) for c in s["cells"]]
-    cell = max(free, key=lambda c: min((abs(c % W - t % W) + abs(c // W - t // W) for t in taken), default=0))
+    # دورترین سرزمین آزاد از بقیه
+    taken = [vec(*TILES[int(c)]) for c in s["cells"]]
+    cell = max(free, key=lambda c: min((sum((a - b) ** 2 for a, b in zip(vec(*TILES[c]), t)) for t in taken), default=len(NEAR[c])))
     s["cells"][str(cell)] = uid
     s["players"][uid] = {"name": name[:24], "food": 40, "iron": 20, "soldiers": 10,
                          "shield": now + SHIELD, "updated": now, "inbox": []}
@@ -62,7 +64,7 @@ def produce(s, uid, now):
     if hours <= 0:
         return
     for c in cells_of(s, uid):
-        p[resource(c)] += 5 * hours
+        p[resource(c)] += (15 if c in s["factories"] else 5) * hours
     p["updated"] += hours * HOUR
 
 
@@ -80,7 +82,7 @@ def recruit(s, uid, n, now):
 
 def attack(s, uid, cell, n, now):
     p = player(s, uid)
-    if not 0 <= cell < W * H:
+    if not 0 <= cell < len(TILES):
         raise GameError("خانه نامعتبر")
     owner = s["cells"].get(str(cell))
     if owner == uid:
@@ -154,12 +156,55 @@ def break_peace(s, uid, other, now):
     s["players"][other]["inbox"].append(f"💔 {player(s, uid)['name']} صلح را شکست!")
 
 
+def pay(p, cost):
+    if p["food"] < cost[0] or p["iron"] < cost[1]:
+        raise GameError(f"لازم است: {cost[0]} غذا و {cost[1]} آهن")
+    p["food"] -= cost[0]
+    p["iron"] -= cost[1]
+
+
+def build_factory(s, uid, cell, now):
+    produce(s, uid, now)
+    if s["cells"].get(str(cell)) != uid:
+        raise GameError("کارخانه فقط در خاک خودت")
+    if cell in s["factories"]:
+        raise GameError("اینجا کارخانه داری")
+    pay(player(s, uid), FACTORY_COST)
+    s["factories"].append(cell)
+
+
+def bomb(s, uid, cell, now):
+    produce(s, uid, now)
+    p, owner = player(s, uid), s["cells"].get(str(cell))
+    if not owner or owner == uid:
+        raise GameError("هدف باید خاک دشمن باشد")
+    if sum(c in s["factories"] for c in cells_of(s, uid)) < BOMB_FACTORIES:
+        raise GameError(f"برای بمب {BOMB_FACTORIES} کارخانه لازم است")
+    if s["players"][owner]["shield"] > now:
+        raise GameError("این کشور سپر دارد")
+    if pair(uid, owner) in s["peace"] or s["cooldown"].get(pair(uid, owner), 0) > now:
+        raise GameError("فعلاً نمی‌توانی به این کشور حمله کنی")
+    pay(p, BOMB_COST)
+    p["shield"] = 0
+    d = s["players"][owner]
+    d["soldiers"] //= 2
+    if cell in s["factories"]:
+        s["factories"].remove(cell)
+    for q in s["players"].values():
+        q["inbox"].append(f"☢️ {p['name']} کشور {d['name']} را بمباران کرد!")
+
+
 def view(s, uid, now):
     me = s["players"].get(uid)
     return {
-        "w": W, "h": H, "me": uid,
+        "me": uid,
+        "land": LAND,
         "my": {k: me[k] for k in ("food", "iron", "soldiers")} if me else None,
-        "cells": [{"id": c, "res": resource(c), "owner": s["cells"].get(str(c))} for c in range(W * H)],
+        "cells": [{"id": c, "lon": lon, "lat": lat, "res": resource(c), "owner": s["cells"].get(str(c)),
+                   "factory": c in s["factories"], "near": c in {n for m in cells_of(s, uid) for n in NEAR[m]}}
+                  for c, (lon, lat) in enumerate(TILES)],
+        "marches": [{"cell": m["cell"], "mine": m["from"] == uid, "left": max(0, int(m["at"] - now))}
+                    for m in s["marches"] if m["from"] == uid or s["cells"].get(str(m["cell"])) == uid],
         "players": {i: {"name": p["name"], "shield": p["shield"] > now, "peace": pair(uid, i) in s["peace"],
-                        "offered": [i, uid] in s["offers"]} for i, p in s["players"].items()},
+                        "offered": [i, uid] in s["offers"], "size": len(cells_of(s, i))} for i, p in s["players"].items()},
     }
