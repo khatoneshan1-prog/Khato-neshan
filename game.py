@@ -99,7 +99,7 @@ def attack(s, uid, cell, n, now):
         if s["cooldown"].get(pair(uid, owner), 0) > now:
             raise GameError("تازه صلح لغو شده؛ کمی صبر کن")
         p["shield"] = 0  # حمله‌کننده سپرش را از دست می‌دهد
-        s["players"][owner]["inbox"].append(f"⚔️ {p['name']} به سمت کشورت لشکر فرستاد!")
+        s["players"][owner]["inbox"].append(f"{p['name']} به سمت کشورت لشکر فرستاد!")
     p["soldiers"] -= n
     s["marches"].append({"from": uid, "cell": cell, "n": n, "at": now + TRAVEL})
 
@@ -123,13 +123,13 @@ def resolve(s, now):
             a["soldiers"] += m["n"] - power
             if d:
                 d["soldiers"] //= 2
-                d["inbox"].append(f"💥 {a['name']} یک خانه از تو گرفت.")
-            a["inbox"].append("🏴 پیروز شدی و یک خانه گرفتی!")
+                d["inbox"].append(f"{a['name']} یک خانه از تو گرفت.")
+            a["inbox"].append("پیروز شدی و یک خانه گرفتی!")
         else:
             if d:
                 d["soldiers"] = max(0, d["soldiers"] - int(m["n"] / 1.2))
-                d["inbox"].append(f"🛡 حمله {a['name']} را دفع کردی.")
-            a["inbox"].append("☠️ حمله‌ات شکست خورد.")
+                d["inbox"].append(f"حمله {a['name']} را دفع کردی.")
+            a["inbox"].append("حمله‌ات شکست خورد.")
 
 
 def offer_peace(s, uid, other, now):
@@ -141,10 +141,10 @@ def offer_peace(s, uid, other, now):
     if [other, uid] in s["offers"]:  # طرف مقابل قبلاً پیشنهاد داده: قبول
         s["offers"].remove([other, uid])
         s["peace"].append(pair(uid, other))
-        s["players"][other]["inbox"].append(f"🤝 {s['players'][uid]['name']} صلح را پذیرفت.")
+        s["players"][other]["inbox"].append(f"{s['players'][uid]['name']} صلح را پذیرفت.")
     elif [uid, other] not in s["offers"]:
         s["offers"].append([uid, other])
-        s["players"][other]["inbox"].append(f"🕊 {s['players'][uid]['name']} پیشنهاد صلح داد.")
+        s["players"][other]["inbox"].append(f"{s['players'][uid]['name']} پیشنهاد صلح داد.")
 
 
 def break_peace(s, uid, other, now):
@@ -153,7 +153,7 @@ def break_peace(s, uid, other, now):
         raise GameError("صلحی وجود ندارد")
     s["peace"].remove(key)
     s["cooldown"][key] = now + PEACE_COOLDOWN
-    s["players"][other]["inbox"].append(f"💔 {player(s, uid)['name']} صلح را شکست!")
+    s["players"][other]["inbox"].append(f"{player(s, uid)['name']} صلح را شکست!")
 
 
 def pay(p, cost):
@@ -191,7 +191,7 @@ def bomb(s, uid, cell, now):
     if cell in s["factories"]:
         s["factories"].remove(cell)
     for q in s["players"].values():
-        q["inbox"].append(f"☢️ {p['name']} کشور {d['name']} را بمباران کرد!")
+        q["inbox"].append(f"{p['name']} کشور {d['name']} را بمباران کرد!")
 
 
 def view(s, uid, now):
@@ -200,6 +200,12 @@ def view(s, uid, now):
         "me": uid,
         "land": LAND,
         "my": {k: me[k] for k in ("food", "iron", "soldiers")} if me else None,
+        "stats": {"lands": len(cells_of(s, uid)), "factories": sum(c in s["factories"] for c in cells_of(s, uid)),
+                  **{r + "_rate": sum(15 if c in s["factories"] else 5 for c in cells_of(s, uid) if resource(c) == r)
+                     for r in ("food", "iron")},
+                  "shield": max(0, int(me["shield"] - now))} if me else None,
+        "rules": {"factory": FACTORY_COST, "bomb": BOMB_COST, "bomb_factories": BOMB_FACTORIES},
+        "log": [[int(now - t), text] for t, text in reversed(me.get("log", []))] if me else [],
         "cells": [{"id": c, "lon": lon, "lat": lat, "res": resource(c), "owner": s["cells"].get(str(c)),
                    "factory": c in s["factories"], "near": c in {n for m in cells_of(s, uid) for n in NEAR[m]}}
                   for c, (lon, lat) in enumerate(TILES)],
