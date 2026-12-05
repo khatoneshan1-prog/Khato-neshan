@@ -1,19 +1,19 @@
 """قوانین بازی «مرز». بدون وابستگی خارجی."""
 from world import NEAR, TILES, vec
 
-VERSION = 4
-FACTORY_COST = (40, 40)     # غذا، آهن
-BOMB_COST = (150, 150)
+VERSION = 5
+FACTORY_COST = (200, 200)     # غذا، آهن
+BOMB_COST = (800, 800)
 BOMB_FACTORIES = 3
 HOUR = 3600
 # سرعت بازی (ثانیه)
-TICK = 60                   # هر چند ثانیه سرباز و منابع تولید شود
-SHIELD = 10 * 60
-TRAVEL = 90                 # زمان رسیدن ارتش
-PEACE_COOLDOWN = 120        # بعد از لغو صلح
-NEUTRAL_DEFENSE = 3
-SOLDIERS_PER_LAND = 2       # سرباز خودکار در ساعت، برای هر سرزمین
-ARMY_CAP_PER_LAND = 20      # سقف ارتش
+TICK = 10                   # هر چند ثانیه سرباز و منابع تولید شود
+SHIELD = 3 * 60
+TRAVEL = 30                 # زمان رسیدن ارتش
+PEACE_COOLDOWN = 30        # بعد از لغو صلح
+NEUTRAL_DEFENSE = 30
+SOLDIERS_PER_LAND = 10       # سرباز خودکار در ساعت، برای هر سرزمین
+ARMY_CAP_PER_LAND = 500      # سقف ارتش
 
 
 class GameError(Exception):
@@ -58,7 +58,7 @@ def join(s, uid, name, now):
     taken = [vec(*TILES[int(c)]) for c in s["cells"]]
     cell = max(free, key=lambda c: min((sum((a - b) ** 2 for a, b in zip(vec(*TILES[c]), t)) for t in taken), default=len(NEAR[c])))
     s["cells"][str(cell)] = uid
-    s["players"][uid] = {"name": name[:24], "food": 40, "iron": 20, "soldiers": 10,
+    s["players"][uid] = {"name": name[:24], "food": 200, "iron": 200, "soldiers": 100,
                          "shield": now + SHIELD, "updated": now, "inbox": []}
 
 
@@ -68,7 +68,7 @@ def produce(s, uid, now):
     if hours <= 0:
         return
     for c in cells_of(s, uid):
-        p[resource(c)] += (15 if c in s["factories"] else 5) * hours
+        p[resource(c)] += (30 if c in s["factories"] else 10) * hours
     lands = len(cells_of(s, uid))
     grown = min(p["soldiers"] + SOLDIERS_PER_LAND * lands * hours, ARMY_CAP_PER_LAND * lands)
     p["soldiers"] = max(p["soldiers"], grown)
@@ -198,7 +198,7 @@ def view(s, uid, now):
         "stats": {"lands": len(cells_of(s, uid)), "factories": sum(c in s["factories"] for c in cells_of(s, uid)),
                   "soldier_rate": SOLDIERS_PER_LAND * len(cells_of(s, uid)),
                   "army_cap": ARMY_CAP_PER_LAND * len(cells_of(s, uid)),
-                  **{r + "_rate": sum(15 if c in s["factories"] else 5 for c in cells_of(s, uid) if resource(c) == r)
+                  **{r + "_rate": sum(30 if c in s["factories"] else 10 for c in cells_of(s, uid) if resource(c) == r)
                      for r in ("food", "iron")},
                   "shield": max(0, int(me["shield"] - now))} if me else None,
         "rules": {"travel": TRAVEL, "factory": FACTORY_COST, "bomb": BOMB_COST, "bomb_factories": BOMB_FACTORIES},
