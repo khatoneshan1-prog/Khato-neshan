@@ -60,11 +60,12 @@ WELCOME = (
 )
 HELP = (
     "<b>راهنمای بازی</b>\n\n"
-    "<b>اقتصاد</b>  هر سرزمین هر ۱۰ ثانیه غذا یا آهن می‌دهد. کارخانه تولیدش را سه برابر می‌کند.\n"
-    "<b>ارتش</b>  هر سرزمین خودش هر ۱۰ ثانیه ۱۰ سرباز می‌دهد.\n"
-    "<b>حمله</b>  فقط به همسایه. ارتش ۳۰ ثانیه بعد می‌رسد.\n"
-    "<b>صلح</b>  دو طرف باید قبول کنند.\n"
-    "<b>سپر</b>  تازه‌واردها ۳ دقیقه امن‌اند، تا وقتی خودشان به بازیکنی حمله نکنند."
+    "<b>شروع</b>  نام کشورت را بنویس و یک سرزمین آزاد انتخاب کن.\n"
+    "<b>اقتصاد</b>  کارخانه کالا می‌سازد؛ شهرها می‌خرند و به کشورهای دوست صادر می‌شود.\n"
+    "<b>زیرساخت</b>  در هر سرزمین حداکثر سه مورد. پخششان کن تا با یک موشک همه نابود نشوند.\n"
+    "<b>حمله</b>  زمینی به همسایه، دریایی با بندر، هوایی با پایگاه.\n"
+    "<b>نبرد</b>  مرحله‌ای است؛ هر دو طرف می‌توانند نیروی کمکی بفرستند.\n"
+    "<b>دوستی</b>  صادرات را باز می‌کند، ولی خیانت همیشه ممکن است."
 )
 
 
@@ -86,6 +87,8 @@ async def api(request: web.Request):
         n = int(body.get("n") or 0)
         cell = int(body.get("cell") or 0)
         other = str(body.get("other"))
+        kind = str(body.get("kind"))
+        name = str(body.get("name") or "")
     except (ValueError, TypeError, AttributeError, KeyError):
         return web.json_response({"error": "درخواست نامعتبر"}, status=400)
     if not user:
@@ -93,20 +96,24 @@ async def api(request: web.Request):
     uid = str(user["id"])
 
     def run(s, now):
-        if action == "join":
-            game.join(s, uid, user.get("first_name", "بازیکن"), now)
-        elif uid in s["players"]:
+        if uid in s["players"]:
             game.produce(s, uid, now)
-            if action == "attack":
-                game.attack(s, uid, cell, n, now)
-            elif action == "peace":
-                game.offer_peace(s, uid, other, now)
-            elif action == "factory":
-                game.build_factory(s, uid, cell, now)
-            elif action == "bomb":
-                game.bomb(s, uid, cell, now)
-            elif action == "break":
-                game.break_peace(s, uid, other, now)
+        if action == "join":
+            game.join(s, uid, name, cell, now)
+        elif action == "build":
+            game.build(s, uid, cell, kind, now)
+        elif action == "attack":
+            game.attack(s, uid, cell, n, kind, now)
+        elif action == "strike":
+            game.strike(s, uid, cell, kind, now)
+        elif action == "reinforce":
+            game.reinforce(s, uid, cell, n, now)
+        elif action == "retreat":
+            game.retreat(s, uid, cell, now)
+        elif action == "friend":
+            game.befriend(s, uid, other, now)
+        elif action == "break":
+            game.unfriend(s, uid, other, now)
         return game.view(s, uid, now)
 
     result, error = await transact(run)
@@ -127,7 +134,7 @@ async def ticker():
             await transact(lambda s, now: None)
         except Exception as e:
             print("tick failed:", e)
-        await asyncio.sleep(5)
+        await asyncio.sleep(3)
 
 
 async def main():
