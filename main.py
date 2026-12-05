@@ -61,7 +61,7 @@ WELCOME = (
 HELP = (
     "<b>راهنمای بازی</b>\n\n"
     "<b>اقتصاد</b>  هر سرزمین ساعتی غذا یا آهن می‌دهد. کارخانه تولیدش را سه برابر می‌کند.\n"
-    "<b>ارتش</b>  هر سرباز: ۲ غذا و ۱ آهن.\n"
+    "<b>ارتش</b>  هر سرزمین خودش ساعتی ۲ سرباز می‌دهد.\n"
     "<b>حمله</b>  فقط به همسایه. ارتش یک ساعت بعد می‌رسد.\n"
     "<b>صلح</b>  دو طرف باید قبول کنند.\n"
     "<b>سپر</b>  تازه‌واردها ۴۸ ساعت امن‌اند، تا وقتی خودشان به بازیکنی حمله نکنند."
@@ -97,9 +97,7 @@ async def api(request: web.Request):
             game.join(s, uid, user.get("first_name", "بازیکن"), now)
         elif uid in s["players"]:
             game.produce(s, uid, now)
-            if action == "recruit":
-                game.recruit(s, uid, n, now)
-            elif action == "attack":
+            if action == "attack":
                 game.attack(s, uid, cell, n, now)
             elif action == "peace":
                 game.offer_peace(s, uid, other, now)
