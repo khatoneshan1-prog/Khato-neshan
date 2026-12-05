@@ -8,8 +8,11 @@ from world import COAST, NEAR, POINTS, RADIUS, SHORE, TILES, WEIGHT, angle, cont
 VERSION = 7
 
 # ---------- تنظیمات (زمان‌ها به ثانیه) ----------
-MATCH = 15 * 60             # طول مسابقه
-JOIN_WINDOW = 60            # مهلت ورود به مسابقه آنلاین
+JOIN_WINDOW = 60            # مهلت ورود به مسابقه سریع
+# حالت‌ها: (طول مسابقه، ضریب کندی). همه زمان‌های پایین در ضریب ضرب می‌شوند.
+SPEED = {"solo": (15 * 60, 1.0),         # تمرین با ربات
+         "quick": (10 * 60, 0.65),       # آنلاین سریع، بدون جایزه
+         "online": (24 * 3600, 40)}      # آنلاین ۲۴ ساعته جایزه‌دار
 TICK = 3                    # تولید سرباز و پول
 ROUND = 1                   # دور نبرد
 SHIELD = 45
@@ -48,8 +51,16 @@ class LateJoin(GameError):
     pass
 
 
+def pace(s):
+    return SPEED[s["mode"]][1]
+
+
+def length(s):
+    return SPEED[s["mode"]][0]
+
+
 def new_state(mode="online"):
-    return {"v": VERSION, "mode": mode, "end": None, "winner": None, "players": {}, "cells": {}, "buildings": [],
+    return {"v": VERSION, "rules": 2, "mode": mode, "end": None, "winner": None, "players": {}, "cells": {}, "buildings": [],
             "marches": [], "battles": [], "parts": {}, "offers": [], "friends": [], "reload": {}, "events": [], "seq": 0,
             "treasure": None, "next_bot": 0, "next_treasure": 0, "turn": 0}
 
@@ -163,7 +174,7 @@ def check_cell(cell):
 def add_player(s, uid, name, cell, now, bot=False):
     log = s["players"].get(uid, {}).get("log", [])
     s["cells"][str(cell)] = uid
-    s["players"][uid] = {"name": name, "money": START_MONEY, "soldiers": 0, "shield": now + (SHIELD if bot else 2 * SHIELD),
+    s["players"][uid] = {"name": name, "money": START_MONEY, "soldiers": 0, "shield": now + (SHIELD if bot else 2 * SHIELD) * pace(s),
                          "updated": now, "inbox": [], "log": log, "bot": bot}
 
 
@@ -178,7 +189,7 @@ def add_bots(s, now):
 def join(s, uid, name, cell, now):
     if s["end"] is not None and (s["winner"] is not None or now >= s["end"]):
         raise GameError("این مسابقه تمام شده؛ مسابقه تازه را شروع کن")
-    if s["mode"] == "online" and s["end"] is not None and now > s["end"] - MATCH + JOIN_WINDOW:
+    if s["mode"] == "quick" and s["end"] is not None and now > s["end"] - length(s) + JOIN_WINDOW:
         raise LateJoin("جنگ شروع شده است. وقتی عضوگیری بعدی باز شود خبرت می‌کنیم.")
     if uid in s["players"] and (holds(s, uid) or any(m["from"] == uid for m in s["marches"] + s["battles"])):
         raise GameError("تو الان در بازی هستی")
@@ -191,8 +202,8 @@ def join(s, uid, name, cell, now):
     if str(cell) in s["cells"] or part_of(s, cell) or any(b["cell"] == cell for b in s["battles"]):
         raise GameError("این سرزمین دیگر آزاد نیست")
     if s["end"] is None:
-        s["end"] = now + MATCH
-        s["next_bot"], s["next_treasure"] = now + BOT_STEP, now + 20
+        s["end"] = now + length(s)
+        s["next_bot"], s["next_treasure"] = now + BOT_STEP * pace(s), now + 20 * pace(s)
     add_player(s, uid, name, cell, now)
     if s["mode"] == "solo" and not any(p["bot"] for p in s["players"].values()):
         add_bots(s, now)
@@ -216,13 +227,14 @@ def produce(s, uid, now):
     p = player(s, uid)
     if s["end"] is not None:
         now = min(now, s["end"])
-    ticks = int((now - p["updated"]) // TICK)
+    tick = TICK * pace(s)
+    ticks = int((now - p["updated"]) // tick)
     if ticks <= 0:
         return
     e = economy(s, uid)
     p["money"] += e["income"] * ticks
     p["soldiers"] = max(p["soldiers"], min(p["soldiers"] + e["growth"] * ticks, e["cap"]))
-    p["updated"] += ticks * TICK
+    p["updated"] += ticks * tick
 
 
 def pay(p, cost):
@@ -341,6 +353,7 @@ def attack(s, uid, cell, n, kind, now):
     check_target(s, uid, owner, now)
     src, route = plan(s, uid, cell, kind)
     cost, travel = ATTACKS[kind]
+    travel *= pace(s)
     pay(p, cost)
     betray(s, uid, owner)
     p["soldiers"] -= n
@@ -362,6 +375,7 @@ def strike(s, uid, cell, kind, lon, lat, now):
         lon, lat = TILES[cell]
     route[-1] = [round(lon, 2), round(lat, 2)]
     cost, travel, _ = STRIKES[kind]
+    travel *= pace(s)
     pay(p, cost)
     betray(s, uid, owner)
     s["marches"].append({"id": seq(s), "from": uid, "src": src, "cell": cell, "n": 0, "kind": kind, "route": route,
@@ -409,7 +423,7 @@ def explode(s, m, now):
     if not owner or owner == uid:
         return
     if kind == "missile" and buildings_in(s, cell, "defense") and s["reload"].get(str(cell), 0) <= now:
-        s["reload"][str(cell)] = now + DEFENSE_RELOAD
+        s["reload"][str(cell)] = now + DEFENSE_RELOAD * pace(s)
         event(s, "intercept", point, now)
         tell(s, owner, "پدافند تو موشک را رهگیری کرد.")
         tell(s, uid, "پدافند دشمن موشک تو را زد.")
@@ -468,7 +482,7 @@ def arrive(s, m, now):
         tell(s, enemy, "نبرد در خاک تو شروع شد. نیروی کمکی بفرست.")
     s["battles"].append({"from": uid, "owner": enemy, "src": m["src"], "cell": cell, "a": m["n"], "d": take + local,
                          "local": local, "a0": m["n"], "d0": take, "start": take + local, "k0": k0, "entry": list(entry),
-                         "reclaim": reclaim, "next": now + ROUND})
+                         "reclaim": reclaim, "next": now + ROUND * pace(s)})
 
 
 def advance(s, b):
@@ -494,7 +508,7 @@ def fight(s, b, now):
     hit_d = max(6, math.ceil(b["a"] * 0.07))
     hit_a = max(6, math.ceil(b["d"] * 0.08))
     b["a"], b["d"] = max(0, b["a"] - hit_a), max(0, b["d"] - hit_d)
-    b["next"] = now + ROUND
+    b["next"] = now + ROUND * pace(s)
     advance(s, b)
     if b["a"] and b["d"]:
         return
@@ -700,10 +714,10 @@ def resolve(s, now):
         elif kind == 1:
             fight(s, battle_at(s, key), at)
         elif kind == 2:
-            s["next_bot"] = at + BOT_STEP
+            s["next_bot"] = at + BOT_STEP * pace(s)
             bots_step(s, at)
         else:
-            s["next_treasure"] = at + TREASURE_EVERY
+            s["next_treasure"] = at + TREASURE_EVERY * pace(s)
             spawn_treasure(s)
     if now >= s["end"]:
         for uid in list(s["players"]):
@@ -733,7 +747,7 @@ def view(s, uid, now):
                "has": {k: len(owned(s, uid, k)) for k in BUILDINGS}} if me and alive else None,
         "rules": {"buildings": BUILDINGS, "attacks": {k: v[0] for k, v in ATTACKS.items()},
                   "strikes": {k: v[0] for k, v in STRIKES.items()}, "blast": {k: v[2] for k, v in STRIKES.items()},
-                  "spacing": SPACING, "slots": SLOTS, "tick": TICK, "air": AIR_CAPACITY},
+                  "spacing": SPACING, "slots": SLOTS, "tick": TICK * pace(s), "air": AIR_CAPACITY},
         "cells": [{"id": c, "lon": lon, "lat": lat, "owner": s["cells"].get(str(c)), "coast": COAST[c],
                    "near": c in near, "guard": sum(guard(s, c))} for c, (lon, lat) in enumerate(TILES)],
         "buildings": [{**b, "owner": holder(s, b["cell"], b["lon"], b["lat"])} for b in s["buildings"]],
