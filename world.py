@@ -9,6 +9,7 @@ URL = os.getenv("MAP_URL", "https://datahub.io/core/geo-boundaries-world-110m/_r
 SHAPES = []   # برای هر سرزمین: لیست حلقه‌های مرزی [(طول، عرض)]
 TILES = []    # نقطه مرکز هر سرزمین
 NEAR = []     # همسایه‌ها
+COAST = []    # ساحل دارد؟
 
 
 def vec(lon, lat):
@@ -17,7 +18,7 @@ def vec(lon, lat):
 
 
 def load(data):
-    SHAPES.clear(), TILES.clear(), NEAR.clear()
+    SHAPES.clear(), TILES.clear(), NEAR.clear(), COAST.clear()
     points = []  # نقاط مرزی هر سرزمین
     for f in data["features"]:
         geo = f.get("geometry") or {}
@@ -37,6 +38,8 @@ def load(data):
     ids = range(len(SHAPES))
     # همسایه = داشتن نقطه مرزی مشترک
     NEAR.extend({j for j in ids if j != i and points[i] & points[j]} for i in ids)
+    # ساحلی = نقطه‌ای از مرز دارد که با هیچ کشوری مشترک نیست
+    COAST.extend(bool(points[i] - set().union(*(points[j] for j in NEAR[i]))) for i in ids)
     # جزیره‌ها و قاره‌های جدا با نزدیک‌ترین مسیر دریایی وصل می‌شوند
     vs = [[vec(*p) for p in s] for s in points]
     cache = {}
