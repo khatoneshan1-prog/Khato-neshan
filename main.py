@@ -13,6 +13,7 @@ from aiogram.types import (BotCommand, BotCommandScopeChat, BufferedInputFile, I
 from aiohttp import web
 
 import game
+import i18n
 import world
 from auth import verify
 
@@ -46,18 +47,41 @@ HELP = (
 )
 
 
+WELCOME_EN = ("<b>Khat-o-Neshan</b>\n<i>Territory war on planet Earth</i>\n\n"
+              "Pick your country, build, find allies and hold the most land after 15 minutes.")
+HELP_EN = ("<b>How to play</b>\n\n"
+           "<b>Modes</b>  Practice against bots, or an online match. Each lasts 15 minutes.\n"
+           "<b>Building</b>  Choose a type, place the circle on your land and confirm.\n"
+           "<b>Attack</b>  By land across a border, by sea with a port, by air with an airbase.\n"
+           "<b>Conquest</b>  Land changes hands gradually; a stalled attack leaves a new border.\n"
+           "<b>Alliance</b>  Opens exports, but betrayal is always possible.")
+
+
+def lang_of(uid):
+    return meta["users"].get(str(uid), {}).get("lang")
+
+
+def keyboard(lang):
+    if lang != "en":
+        return KB
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Enter the battlefield", web_app=WebAppInfo(url=URL))]])
+
+
 @dp.message(CommandStart())
 async def start(m: Message):
     if str(m.from_user.id) in meta["banned"]:
         return
     now = int(time.time())
     meta["users"].setdefault(str(m.from_user.id), {"first": now, "last": now, "name": m.from_user.first_name})
-    await m.answer(WELCOME, reply_markup=KB, parse_mode="HTML")
+    lang = lang_of(m.from_user.id)  # قبل از انتخاب زبان، هر دو متن
+    body = WELCOME_EN if lang == "en" else WELCOME if lang == "fa" else f"{WELCOME}\n\n{WELCOME_EN}"
+    await m.answer(body, reply_markup=keyboard(lang), parse_mode="HTML")
 
 
 @dp.message(Command("help"))
 async def help_(m: Message):
-    await m.answer(HELP, reply_markup=KB, parse_mode="HTML")
+    lang = lang_of(m.from_user.id)
+    await m.answer(HELP_EN if lang == "en" else HELP, reply_markup=keyboard(lang), parse_mode="HTML")
 
 
 @dp.message(Command("myid"))
@@ -213,7 +237,7 @@ async def notify(notes):
             continue
         last_sent[uid] = time.time()
         try:
-            await bot.send_message(int(uid), text, reply_markup=KB)
+            await bot.send_message(int(uid), i18n.text(text, lang_of(uid)), reply_markup=keyboard(lang_of(uid)))
         except Exception as e:
             print("notify failed:", e)
 
@@ -248,23 +272,24 @@ async def api(request: web.Request):
         body = await request.json()
         user = verify(body.get("initData", ""), TOKEN)
         action, mode = body.get("action"), body.get("mode")
+        lang = "en" if body.get("lang") == "en" else "fa"
         a = {"n": int(body.get("n") or 0), "cell": int(body.get("cell") or 0), "other": str(body.get("other")),
              "kind": str(body.get("kind")), "name": str(body.get("name") or ""),
              "lon": float(body.get("lon") or 0), "lat": float(body.get("lat") or 0)}
         if action not in ACTIONS or mode not in ("solo", "online") or not all(map(math.isfinite, (a["lon"], a["lat"]))):
             raise ValueError
     except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
-        return web.json_response({"error": "درخواست نامعتبر"}, status=400)
+        return web.json_response({"error": "درخواست نامعتبر / Invalid request"}, status=400)
     if not user:
-        return web.json_response({"error": "از داخل تلگرام وارد شو"}, status=401)
+        return web.json_response({"error": i18n.text("از داخل تلگرام وارد شو", lang)}, status=401)
     uid = str(user["id"])
     if uid in meta["banned"]:
-        return web.json_response({"error": "دسترسی تو مسدود شده است"}, status=403)
+        return web.json_response({"error": i18n.text("دسترسی تو مسدود شده است", lang)}, status=403)
 
     async with lock:
         now = time.time()
         info = meta["users"].setdefault(uid, {"first": now, "last": now})
-        info["last"], info["name"] = int(now), user.get("first_name", "")
+        info["last"], info["name"], info["lang"] = int(now), user.get("first_name", ""), lang
         if mode == "solo" and uid not in solo:  # بعد از آپدیت، تمرین از دیتابیس برمی‌گردد
             data = await pool.fetchval("SELECT data FROM kv WHERE key=$1", f"solo:{uid}")
             if data and json.loads(data).get("v") == game.VERSION:
@@ -291,13 +316,17 @@ async def api(request: web.Request):
         else:
             solo[uid] = (s, now)
             notes = []
-        result = {"error": error} if error else game.view(s, uid, now)
+        result = {"error": i18n.text(error, lang)} if error else i18n.view(game.view(s, uid, now), lang)
     asyncio.create_task(notify(notes))
-    return web.json_response(result)
+    response = web.json_response(result)
+    response.enable_compression()
+    return response
 
 
 async def shapes(_):
-    return web.json_response(world.SHAPES)
+    response = web.json_response(world.SHAPES, headers={"Cache-Control": "max-age=3600"})
+    response.enable_compression()
+    return response
 
 
 async def index(_):
@@ -318,7 +347,8 @@ async def ticker():
             await notify(notes)
             for uid in waiting:
                 try:
-                    await bot.send_message(int(uid), "عضوگیری مسابقه تازه باز شد. وارد شو و کشورت را بگیر.", reply_markup=KB)
+                    text = "عضوگیری مسابقه تازه باز شد. وارد شو و کشورت را بگیر."
+                    await bot.send_message(int(uid), i18n.text(text, lang_of(uid)), reply_markup=keyboard(lang_of(uid)))
                 except Exception as e:
                     print("notify failed:", e)
             if now - last_save >= 10:
