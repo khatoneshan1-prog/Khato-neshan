@@ -12,6 +12,7 @@ from aiogram.types import (BotCommand, InlineKeyboardButton, InlineKeyboardMarku
 from aiohttp import web
 
 import game
+import world
 from auth import verify
 
 TOKEN = os.environ["BOT_TOKEN"]
@@ -114,6 +115,10 @@ async def api(request: web.Request):
     return web.json_response({"error": error} if error else result)
 
 
+async def shapes(_):
+    return web.json_response(world.SHAPES)
+
+
 async def index(_):
     return web.FileResponse(Path(__file__).parent / "static" / "index.html")
 
@@ -129,11 +134,12 @@ async def ticker():
 
 async def main():
     global pool
+    await asyncio.to_thread(world.download)  # مرزهای واقعی
     pool = await asyncpg.create_pool(DB)
     await pool.execute("CREATE TABLE IF NOT EXISTS world (id int PRIMARY KEY, data text NOT NULL)")
     await pool.execute("INSERT INTO world VALUES (1, $1) ON CONFLICT DO NOTHING", json.dumps(game.new_state()))
     app = web.Application()
-    app.add_routes([web.get("/", index), web.post("/api", api)])
+    app.add_routes([web.get("/", index), web.get("/map", shapes), web.post("/api", api)])
     runner = web.AppRunner(app)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", 8080))).start()
