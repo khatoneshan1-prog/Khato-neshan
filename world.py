@@ -1,4 +1,6 @@
-"""مرزهای واقعی کشورها از فایل GeoJSON (داده Natural Earth). هر کشور یک سرزمین است."""
+"""مرزهای واقعی کشورها از GeoJSON (داده Natural Earth)، ساحل‌ها و مسیرهای دریایی."""
+import functools
+import heapq
 import json
 import math
 import os
@@ -6,10 +8,13 @@ import urllib.request
 
 URL = os.getenv("MAP_URL", "https://datahub.io/core/geo-boundaries-world-110m/_r/-/countries.geojson")
 
-SHAPES = []   # برای هر سرزمین: لیست حلقه‌های مرزی [(طول، عرض)]
-TILES = []    # نقطه مرکز هر سرزمین
-NEAR = []     # همسایه‌ها
-COAST = []    # ساحل دارد؟
+SHAPES = []    # برای هر سرزمین: حلقه‌های مرزی [(طول، عرض)]
+TILES = []     # نقطه مرکز
+NEAR = []      # همسایه زمینی
+COAST = []     # ساحل دارد؟
+SHORE = []     # نقاط ساحلی (برای بندر)
+WATER = []     # شبکه آب‌ها: هر خانه یک درجه
+GW, GH = 360, 180
 
 
 def vec(lon, lat):
@@ -17,9 +22,102 @@ def vec(lon, lat):
     return (math.cos(b) * math.sin(a), math.sin(b), math.cos(b) * math.cos(a))
 
 
+def angle(a, b):
+    """فاصله دو نقطه روی کره، بر حسب درجه."""
+    return math.degrees(2 * math.asin(min(1, math.dist(vec(*a), vec(*b)) / 2)))
+
+
+def in_ring(lon, lat, ring):
+    hit = False
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+        if (y1 > lat) != (y2 > lat) and lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
+            hit = not hit
+    return hit
+
+
+def contains(cell, lon, lat):
+    return any(in_ring(lon, lat, r) for r in SHAPES[cell])
+
+
+def _rasterize():
+    land = bytearray(GW * GH)
+    for rings in SHAPES:
+        for ring in rings:
+            edges = list(zip(ring, ring[1:] + ring[:1]))
+            lats = [p[1] for p in ring]
+            for row in range(max(0, int(min(lats) + 90)), min(GH, int(max(lats) + 90) + 1)):
+                lat = row - 89.5
+                xs = sorted(x1 + (x2 - x1) * (lat - y1) / (y2 - y1)
+                            for (x1, y1), (x2, y2) in edges if (y1 > lat) != (y2 > lat))
+                for a, b in zip(xs[::2], xs[1::2]):
+                    for col in range(max(0, math.ceil(a + 179.5)), min(GW, math.floor(b + 179.5) + 1)):
+                        land[row * GW + col] = 1
+    WATER.clear()
+    WATER.extend(not v for v in land)
+
+
+def _point(i):
+    return (i % GW - 179.5, i // GW - 89.5)
+
+
+def _around(i):
+    x, y = i % GW, i // GW
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if (dx or dy) and 0 <= y + dy < GH:
+                yield (y + dy) * GW + (x + dx) % GW   # دور زدن از خط ۱۸۰ درجه
+
+
+def _water_near(lon, lat, reach=4):
+    x, y = int((lon + 180) % 360), min(GH - 1, max(0, int(lat + 90)))
+    cands = [((y + dy) * GW + (x + dx) % GW) for dy in range(-reach, reach + 1) for dx in range(-reach, reach + 1)
+             if 0 <= y + dy < GH]
+    cands = [i for i in cands if WATER[i]]
+    return min(cands, key=lambda i: angle((lon, lat), _point(i)), default=None)
+
+
+@functools.lru_cache(maxsize=2000)
+def _water_path(start, goal):
+    end = _point(goal)
+    best, prev, queue = {start: 0}, {}, [(0, start)]
+    while queue:
+        _, i = heapq.heappop(queue)
+        if i == goal:
+            break
+        for j in _around(i):
+            if not WATER[j]:
+                continue
+            # حرکت مورب نباید از گوشه خشکی رد شود
+            if not (WATER[i // GW * GW + j % GW] and WATER[j // GW * GW + i % GW]):
+                continue
+            p, q = _point(i), _point(j)
+            cost = best[i] + math.hypot(((q[0] - p[0] + 180) % 360 - 180) * math.cos(math.radians(p[1])), q[1] - p[1])
+            if cost < best.get(j, 1e9):
+                best[j], prev[j] = cost, i
+                heapq.heappush(queue, (cost + angle(q, end), j))
+    if goal not in best:
+        return None
+    route = [goal]
+    while route[-1] != start:
+        route.append(prev[route[-1]])
+    cells = route[::-1]
+    # فقط نقاطی که مسیر در آن‌ها می‌پیچد نگه داشته می‌شوند
+    keep = [c for k, c in enumerate(cells) if k in (0, len(cells) - 1) or c - cells[k - 1] != cells[k + 1] - c]
+    return tuple(_point(c) for c in keep)
+
+
+def sea_route(a, b):
+    """مسیری از a تا b که فقط از آب می‌گذرد (دو سر آن ساحل است). اگر نباشد None."""
+    start, goal = _water_near(*a), _water_near(*b)
+    path = None if start is None or goal is None else _water_path(start, goal)
+    return path and [list(a)] + [list(p) for p in path] + [list(b)]
+
+
 def load(data):
-    SHAPES.clear(), TILES.clear(), NEAR.clear(), COAST.clear()
-    points = []  # نقاط مرزی هر سرزمین
+    _water_path.cache_clear()
+    for group in (SHAPES, TILES, NEAR, COAST, SHORE):
+        group.clear()
+    points = []
     for f in data["features"]:
         geo = f.get("geometry") or {}
         if geo.get("type") not in ("Polygon", "MultiPolygon"):
@@ -30,37 +128,25 @@ def load(data):
             continue
         main = max(rings, key=len)
         x, y, z = (sum(c) / len(main) for c in zip(*(vec(*p) for p in main)))
-        TILES.append((round(math.degrees(math.atan2(x, z)), 2), round(math.degrees(math.atan2(y, math.hypot(x, z))), 2)))
         SHAPES.append(rings)
+        TILES.append((round(math.degrees(math.atan2(x, z)), 2), round(math.degrees(math.atan2(y, math.hypot(x, z))), 2)))
         points.append({p for r in rings for p in r})
     if len(SHAPES) < 2:
         raise ValueError("فایل نقشه معتبر نیست")
     ids = range(len(SHAPES))
-    # همسایه = داشتن نقطه مرزی مشترک
     NEAR.extend({j for j in ids if j != i and points[i] & points[j]} for i in ids)
-    # ساحلی = نقطه‌ای از مرز دارد که با هیچ کشوری مشترک نیست
-    COAST.extend(bool(points[i] - set().union(*(points[j] for j in NEAR[i]))) for i in ids)
-    # جزیره‌ها و قاره‌های جدا با نزدیک‌ترین مسیر دریایی وصل می‌شوند
-    vs = [[vec(*p) for p in s] for s in points]
-    cache = {}
-
-    def gap(a, b):
-        if (a, b) not in cache:
-            cache[a, b] = min(math.dist(p, q) for p in vs[a] for q in vs[b])
-        return cache[a, b]
-
-    while True:
-        seen, stack = {0}, [0]
-        while stack:
-            for j in NEAR[stack.pop()]:
-                if j not in seen:
-                    seen.add(j)
-                    stack.append(j)
-        if len(seen) == len(SHAPES):
-            return
-        a, b = min(((a, b) for a in seen for b in ids if b not in seen), key=lambda p: gap(*p))
-        NEAR[a].add(b)
-        NEAR[b].add(a)
+    _rasterize()
+    for i in ids:
+        shore = []
+        for ring in SHAPES[i]:
+            for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+                steps = max(1, int(math.hypot(x2 - x1, y2 - y1)))
+                for k in range(steps):
+                    p = (round(x1 + (x2 - x1) * k / steps, 2), round(y1 + (y2 - y1) * k / steps, 2))
+                    if _water_near(*p, reach=1) is not None:
+                        shore.append(p)
+        SHORE.append(shore)
+        COAST.append(bool(shore))
 
 
 def download():
