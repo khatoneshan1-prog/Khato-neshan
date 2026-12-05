@@ -79,7 +79,7 @@ const ICONS = {
 };
 const NAMES = {barracks: 'سربازخانه', factory: 'کارخانه', city: 'شهر', port: 'بندر', defense: 'پدافند', airbase: 'پایگاه هوایی', silo: 'سکوی موشک'};
 const PALETTE = ['#b5654a', '#5f7fa8', '#8a6a9e', '#b08d57', '#4f8a86', '#a85d70', '#7d8f69', '#6c6f9c', '#9c7a64', '#5c93a8', '#9a5f8a', '#6f8f8f'];
-let S, shapes, mode = null, sel = null, placing = null, tab = 'map', amount = 200, countryName = '';
+let S, shapes, edges = [], mode = null, sel = null, placing = null, tab = 'map', amount = 200, countryName = '';
 let rot = 52, tilt = 25, zoom = 1, W, H, R, cx, cy, timer, touching = false, focused = false, lastTouch = 0, seenLog = null;
 const effects = new Map();
 const color = id => PALETTE[[...String(id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 9973, 7) % PALETTE.length];
@@ -169,13 +169,13 @@ function draw() {
     g.strokeStyle = stroke; g.lineWidth = width; g.stroke();
   });
   if (!S) return shapes.forEach((_, id) => paint({id}, 'rgba(222,214,196,.3)', .6, '#48565c'));  // صفحه منو
-  S.cells.forEach(c => paint(c, 'rgba(222,214,196,.28)', 0.6, c.owner ? color(c.owner) : '#48565c'));
-  S.cells.filter(c => c.owner === S.me).forEach(c => paint(c, '#efe6cf', 1.5));
+  // خاک هر بازیکن یکپارچه رنگ می‌شود؛ خط درز با همان رنگ پوشانده می‌شود
+  S.cells.forEach(c => { const f = c.owner ? color(c.owner) : '#48565c'; paint(c, c.owner ? f : 'rgba(222,214,196,.22)', c.owner ? 1 : .6, f); });
+  drawBorders();
   if (sel !== null) paint(S.cells[sel], '#fff', 2.500);
   const shade = g.createRadialGradient(cx - R*0.35, cy - R*0.4, R*0.2, cx, cy, R*1.05);
   shade.addColorStop(0, 'rgba(255,255,255,.07)'); shade.addColorStop(1, 'rgba(3,8,18,.45)');
   g.fillStyle = shade; g.beginPath(); g.arc(cx, cy, Math.min(R, W + H), 0, 7); g.fill();
-  drawTrade(now);
   drawBuildings(now);
   drawLabels();
   drawTreasure(now);
@@ -184,19 +184,38 @@ function draw() {
   drawEffects(now);
 }
 
+// هر پاره‌خط مرزی و کشورهایی که در آن شریک‌اند
+function indexEdges() {
+  const map = new Map();
+  shapes.forEach((rings, id) => rings.forEach(r => r.forEach((a, i) => {
+    const b = r[(i + 1) % r.length], key = [String(a), String(b)].sort().join('|');
+    if (!map.has(key)) map.set(key, {a, b, ids: []});
+    map.get(key).ids.push(id);
+  })));
+  edges = [...map.values()];
+}
+
+function drawBorders() {  // فقط بین دو مالک متفاوت (یا ساحل) خط کشیده می‌شود
+  [false, true].forEach(mineOnly => {
+    g.beginPath();
+    edges.forEach(({a, b, ids}) => {
+      const owners = ids.map(i => S.cells[i].owner);
+      if (!owners.some(o => o) || (ids.length > 1 && owners.every(o => o === owners[0]))) return;
+      if (owners.includes(S.me) !== mineOnly) return;
+      const p = at(a[0], a[1]), q = at(b[0], b[1]);
+      if (p[2] < 0 || q[2] < 0) return;
+      g.moveTo(...screen(p)); g.lineTo(...screen(q));
+    });
+    g.strokeStyle = mineOnly ? '#f6ecd0' : 'rgba(235,228,212,.7)'; g.lineWidth = mineOnly ? 1.8 : 1; g.stroke();
+  });
+}
+
 function drawBuildings(now) {
   const size = Math.max(9, Math.min(22, 7 + zoom*3));
   S.buildings.forEach(b => {
-    if (zoom < 1.700 && S.cells[b.cell].owner !== S.me && b.cell !== sel) return;
     const t = at(b.lon, b.lat); if (t[2] < 0.15) return;
     const [x, y] = screen(t);
     glyph(b.kind, x, y, size, S.cells[b.cell].owner === S.me ? '#f4dfae' : '#cfd3dc');
-    if (b.kind === 'factory') for (let i = 0; i < 3; i++) {  // دود کارخانه
-      const k = (now/1800 + i/3 + b.id*.17) % 1;
-      dot(x + size*.3 + k*6, y - size*.5 - k*13, 1.500 + k*3, '#d7dbe2', .55*(1 - k));
-    }
-    if (b.kind === 'city') dot(x + Math.sin(b.id)*size*.25, y - size*.15, 1.300, '#ffd98a', .5 + .5*Math.sin(now/420 + b.id));
-    if (b.kind === 'defense') ring(x, y, size*(.5 + (now/1600 + b.id*.3) % 1), '#8fc1e8', .5*(1 - (now/1600 + b.id*.3) % 1), 1);
   });
 }
 
@@ -205,12 +224,12 @@ function drawLabels() {
   S.cells.forEach(c => {
     const p = c.owner && S.players[c.owner];
     const main = p && !named.has(c.owner);
-    const key = p && (c.owner === S.me || S.ranking.indexOf(c.owner) < 3 || zoom > 1.700);
+    const key = !!p;
     if (!((main && key) || sel === c.id)) return;
     const t = at(c.lon, c.lat); if (t[2] < 0.35) return;
     if (main && key) named.add(c.owner);
     const [x, y] = screen(t);
-    if (p && (main && key || sel === c.id)) label(`${p.name} · ${fa(p.soldiers)}`, x, y - 17, c.owner === S.me ? '#f4dfae' : '#eee8da');
+    if (p && (main && key || sel === c.id)) label(p.name, x, y - 17, c.owner === S.me ? '#f4dfae' : '#eee8da');
     if (sel === c.id) label(`مدافع: ${fa(c.guard)}`, x, y + 17, '#f3c58b');
   });
 }
@@ -221,17 +240,6 @@ function drawTreasure(now) {
   const [x, y] = screen(t), k = (now/1100) % 1;
   ring(x, y, 8 + k*16, '#ffd56a', 1 - k);
   glyph('treasure', x, y - Math.abs(Math.sin(now/350))*4, 18, '#ffd56a');
-}
-
-function drawTrade(now) {  // کاروان‌های تجاری بین کشورهای دوست
-  S.trade.forEach(([a, b], n) => {
-    const A = S.cells.find(c => c.owner === a), B = S.cells.find(c => c.owner === b);
-    if (!A || !B) return;
-    for (let i = 0; i < 4; i++) {
-      const t = (now/5000 + i/4 + n*.13) % 1, p = along([[A.lon, A.lat], [B.lon, B.lat]], t, .1);
-      if (visible(p)) dot(...screen(p), 2, '#9fe0c8', .85);
-    }
-  });
 }
 
 function soldier(x, y, s, col, step, dir) {
@@ -246,7 +254,8 @@ function soldier(x, y, s, col, step, dir) {
 }
 
 function drawMarches(now) {
-  S.marches.forEach(m => {
+  // فقط عملیات خودت و حمله‌های به سمت خودت (و بمب اتمی) دیده می‌شود
+  S.marches.filter(m => m.mine || m.enemy || m.kind === 'nuke').forEach(m => {
     const rocket = m.kind === 'missile' || m.kind === 'nuke';
     const height = rocket ? 0.3 : m.kind === 'air' ? 0.16 : 0;
     const col = m.kind === 'nuke' ? '#f09a54' : m.mine ? '#f4e6bd' : m.enemy ? '#ff7a7f' : '#b9c4d8';
@@ -287,12 +296,13 @@ function drawBattles(now) {
   S.battles.forEach(b => {
     const c = S.cells[b.cell], t = at(c.lon, c.lat); if (t[2] < 0.1) return;
     const [x, y] = screen(t);
-    for (let i = 0; i < 7; i++) {
+    if (!b.side) return glyph('attack', x, y, 11, '#9aa3b5');  // نبرد دیگران: نشان کوچک
+    for (let i = 0; i < 5; i++) {
       const k = (now/450 + i*.37) % 1, angle = i*2.400 + Math.floor(now/450 + i*.37);
       dot(x + Math.cos(angle)*k*17, y + Math.sin(angle)*k*17, 2.500*(1 - k) + .8, i % 2 ? '#ffd9a0' : '#e8894a', 1 - k);
     }
     glyph('attack', x, y, 16, '#f3c58b');
-    if (b.side || zoom > 1.500) label(`${fa(b.a)} ⁄ ${fa(b.d)}`, x, y + 18, '#f3c58b');
+    label(`${fa(b.a)} ⁄ ${fa(b.d)}`, x, y + 18, '#f3c58b');
   });
 }
 
@@ -323,8 +333,6 @@ function drawEffects(now) {  // انفجارها
 let last = 0;
 function animate(now) {
   if (!document.hidden && now - last > 45) {
-    // وقتی کسی دست نزده، کره آرام می‌چرخد
-    if (!placing && sel === null && !pointers.size && zoom < 1.300 && now - lastTouch > 6000) rot += (now - last)*.0025;
     last = now; draw();
   }
   requestAnimationFrame(animate);
@@ -373,7 +381,7 @@ function zoomTo(id) {
 function startMode(m) { mode = m; S = null; sel = placing = null; seenLog = null; focused = false; zoom = 1; effects.clear(); hud(true); call('view'); }
 function menu() { mode = null; S = null; sel = placing = null; zoom = 1; hud(true); draw(); }
 
-const menuPanel = () => [title('خط‌ونشان', 'مسابقه ۶۰ دقیقه‌ای'),
+const menuPanel = () => [title('خط‌ونشان', 'مسابقه ۱۵ دقیقه‌ای'),
   hint('در پایان زمان، کسی برنده است که بیشترین درصد خاک را دارد.'),
   wide('تمرین با ربات‌ها', () => startMode('solo')),
   wide('مسابقه آنلاین', () => startMode('online'), 'primary'),
@@ -482,9 +490,8 @@ const stat = (icon, value, text) => el('div', {className: 'stat'}, el('b', {}, i
 function clock() {
   if (!S || S.left === null) return $('bar').replaceChildren();
   const left = Math.max(0, Math.ceil(S.left - (S.over ? 0 : since()))), two = n => fa(n).padStart(2, '۰');
-  const wars = S.battles.length, moving = S.marches.length;
   $('bar').replaceChildren(el('div', {className: 'pill', textContent: `${two(left/60|0)}:${two(left % 60)}`}),
-    wars || moving ? el('div', {className: 'pill', textContent: `${fa(wars)} نبرد · ${fa(moving)} لشکرکشی`}) : el('span'));
+    el('span'));
 }
 
 function hud(force) {
@@ -523,7 +530,9 @@ function absorb(d) {
   if (!first) d.log.filter(e => e[0] > seenLog).slice(0, 3).reverse().forEach(e => pop(e[2], /هشدار|خیانت|آژیر|رد کرد|شکست|فتح کرد/.test(e[2])));
   seenLog = Math.max(newest, seenLog || 0);
   d.events.forEach(e => {
-    if (effects.has(e.id)) return;
+    // فتح و انفجارهای دیگران (به جز بمب اتمی) نمایش داده نمی‌شود
+    const near = d.cells.some(c => c.owner === d.me && Math.hypot(c.lon - e.lon, c.lat - e.lat) < 12);
+    if (effects.has(e.id) || (e.kind !== 'nuke' && !near)) return;
     effects.set(e.id, {...e, start: performance.now() - (e.age > 3 ? e.age*1000 : 0)});
     if (e.kind === 'nuke' || e.kind === 'missile') tg?.HapticFeedback?.impactOccurred('heavy');
   });
@@ -586,7 +595,7 @@ cv.onpointerup = e => {
 cv.onwheel = e => { lastTouch = performance.now(); zoom = clampZoom(zoom * (1 - e.deltaY*.001)); };
 
 nav(); hud(true); requestAnimationFrame(animate);
-fetch('/map').then(r => r.json()).then(m => shapes = m).catch(() => pop('نقشه بارگذاری نشد', true));
+fetch('/map').then(r => r.json()).then(m => { shapes = m; indexEdges(); }).catch(() => pop('نقشه بارگذاری نشد', true));
 let polled = 0;
 setInterval(() => {
   clock();
