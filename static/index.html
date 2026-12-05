@@ -13,81 +13,114 @@ html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(circle
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .card{position:fixed;left:10px;right:10px;background:var(--card);border:1px solid var(--line);border-radius:18px;backdrop-filter:blur(14px);box-shadow:0 10px 30px #0007}
-#top{top:10px;display:grid;grid-template-columns:repeat(4,1fr);padding:8px 0}
+#top{top:8px;display:grid;grid-template-columns:repeat(4,1fr);padding:7px 0}
 .stat{display:flex;flex-direction:column;align-items:center;border-left:1px solid var(--line)}
-.stat:last-child{border:0}.stat b{display:flex;gap:4px;align-items:center;font-size:14px}.stat svg{color:var(--acc);width:15px;height:15px}
+.stat:last-child{border:0}.stat b{display:flex;gap:4px;align-items:center;font-size:13px;white-space:nowrap}.stat svg{color:var(--acc);width:14px;height:14px}
 small{color:var(--mut);font-size:11px}
-#sheet{bottom:68px;padding:12px;height:236px;overflow:auto}
-nav{bottom:8px;display:grid;grid-template-columns:repeat(4,1fr);padding:4px}
+#bar{position:fixed;top:68px;left:10px;right:10px;display:flex;justify-content:space-between;pointer-events:none}
+.pill{background:var(--card);border:1px solid var(--line);border-radius:99px;padding:3px 12px;font-weight:600;font-size:12px}
+#pops{position:fixed;top:102px;left:16px;right:16px;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:3}
+.pop{background:rgba(236,230,216,.95);color:#141a26;border-radius:12px;padding:7px 12px;font-weight:600;font-size:12px;text-align:center;animation:pop 4s forwards}
+.pop.bad{background:rgba(150,55,60,.95);color:#fff}
+@keyframes pop{0%{opacity:0;transform:translateY(-8px)}8%,85%{opacity:1;transform:none}100%{opacity:0}}
+#sheet{bottom:66px;padding:11px;height:232px;overflow:auto}
+nav{bottom:7px;display:grid;grid-template-columns:repeat(4,1fr);padding:4px}
 button{font:inherit;color:inherit;background:#1c2638;border:1px solid var(--line);border-radius:12px;padding:7px 4px;display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
 button:active{transform:scale(.97)}button:disabled{opacity:.35}
 nav button{background:none;border:0;flex-direction:column;gap:2px;color:var(--mut);padding:4px;font-size:11px}
 nav button.on{color:var(--acc)}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
-.grid button{flex-direction:column;gap:1px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+.grid.four{grid-template-columns:repeat(4,1fr)}
+.grid button{flex-direction:column;gap:1px;font-size:11px;line-height:1.5}
+.grid small{font-size:10px}
 .primary{background:linear-gradient(180deg,#a8484a,#85363c);border:0;font-weight:600}
 .gold{background:linear-gradient(180deg,#e0b970,#b88c43);color:#1b1305;border:0;font-weight:800}
 .gold small{color:#3a2a0c}.primary small{color:#f3d6d6}
-.built{border-color:var(--acc);color:var(--acc);opacity:1!important}
-.title{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:800;font-size:15px}
-.range{display:flex;align-items:center;gap:10px;margin-top:8px}.range input{flex:1;accent-color:var(--acc)}
-.item{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.item span{flex:1}
+.title{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:800;font-size:14px}
+.range{display:flex;align-items:center;gap:10px;margin-top:6px}.range input{flex:1;accent-color:var(--acc)}
+.item{display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid var(--line)}.item span{flex:1}
 .dot{width:10px;height:10px;border-radius:50%;flex:none!important}
-.bar{display:flex;height:10px;border-radius:99px;overflow:hidden;background:#222c3f;margin:10px 0 4px}
-input[type=text]{width:100%;font:inherit;font-size:16px;color:inherit;background:#0e1626;border:1px solid var(--line);border-radius:12px;padding:10px;margin:10px 0}
+.meter{display:flex;height:10px;border-radius:99px;overflow:hidden;background:#222c3f;margin:10px 0 4px}
+input[type=text]{width:100%;font:inherit;font-size:16px;color:inherit;background:#0e1626;border:1px solid var(--line);border-radius:12px;padding:9px;margin:8px 0}
 .wide{width:100%;padding:11px;margin-top:8px}
-#toast{position:fixed;top:76px;left:50%;transform:translateX(-50%);background:#ece6d8;color:#141a26;padding:8px 14px;border-radius:99px;font-weight:600;opacity:0;transition:.25s;pointer-events:none;width:max-content;max-width:92%;text-align:center;z-index:2}
-#toast.show{opacity:1}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="top" class="card"></div>
-<div id="toast"></div>
-<div id="sheet" class="card">در حال بارگذاری…</div>
+<div id="bar"></div>
+<div id="pops"></div>
+<div id="sheet" class="card"></div>
 <nav class="card"></nav>
 <script>
 const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand(); tg?.disableVerticalSwipes?.();
 const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d');
-const RAD = Math.PI / 180, fa = n => Number(n).toLocaleString('fa-IR');
+const RAD = Math.PI / 180, fa = n => Number(n).toLocaleString('fa-IR', {maximumFractionDigits: 1});
+const money = m => m >= 1000 ? `${fa(Math.floor(m / 100) / 10)} میلیارد $` : `${fa(m)} میلیون $`;
+const circle = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0`;
 const ICONS = {
-  money: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M15 9c-1-2-6-2-6 .5s6 2 6 4.500-5 2.500-6 .5M12 6v12',
+  money: circle(12, 12, 9) + 'M15 9c-1-2-6-2-6 .5s6 2 6 4.500-5 2.500-6 .5M12 6v12',
   army: 'M12 3 4 6v6c0 5 3.500 8 8 9 4.500-1 8-4 8-9V6Z',
-  land: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+  land: circle(12, 12, 9) + 'M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   rank: 'M5 21V12h4v9M10 21V4h4v17M15 21V9h4v12',
-  friend: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M8 12l3 3 6-6',
+  friend: circle(12, 12, 9) + 'M8 12l3 3 6-6',
   log: 'M6 3h12v18H6ZM9 8h6M9 12h6M9 16h4',
+  barracks: 'M3 20 12 5l9 15ZM9 20l3-6 3 6M12 5V2h5v2h-5',
   factory: 'M3 21V10l6 4v-4l6 4V4h5v17Z',
   city: 'M3 21V9h6v12M9 21V3h7v18M16 21v-9h5v9M2 21h20',
-  port: 'M12 7v14M5 13c0 5 3 8 7 8s7-3 7-8M8 11h8M12 3a2 2 0 1 0 0 4a2 2 0 0 0 0-4',
+  port: 'M12 7v14M5 13c0 5 3 8 7 8s7-3 7-8M8 11h8' + circle(12, 5, 2),
   defense: 'M12 3 4 6v6c0 5 3.500 8 8 9 4.500-1 8-4 8-9V6ZM12 8v8M8 12h8',
-  airbase: 'M12 3c1 0 1.500 1 1.500 3v3l8 5v2l-8-2.500V18l2.500 2v1.500L12 20.500 8 21.500V20l2.500-2v-4.500L2.500 16v-2l8-5V6c0-2 .5-3 1.500-3Z',
+  airbase: 'M9 21l1.500-10h3L15 21ZM7 11h10l-1-5H8ZM12 6V2M4 21h16',
+  plane: 'M12 2c1 0 1.500 1 1.500 3v4l8 5v2l-8-2.500V18l2.500 2v1.500L12 20.500 8 21.500V20l2.500-2v-4.500L2.500 16v-2l8-5V5c0-2 .5-3 1.500-3Z',
   silo: 'M12 2c3 3 4 6 4 10v5H8v-5c0-4 1-7 4-10ZM8 13l-3 4v3l3-2M16 13l3 4v3l-3-2M11 21h2',
   attack: 'M4 4l11 11M20 4 9 15M5 15l4 4M19 15l-4 4M7 17l-3 3M17 17l3 3',
-  bomb: 'M10 7a7 7 0 1 0 0 14a7 7 0 0 0 0-14M15 9l3-3M18 3v2M21 6h-2'
+  bomb: circle(10, 14, 7) + 'M15 9l3-3M18 3v2M21 6h-2',
+  treasure: 'M3 10h18v10H3ZM3 10c0-4 3-6 9-6s9 2 9 6M10 10v4h4v-4'
 };
-const NAMES = {factory: 'کارخانه', city: 'شهر', port: 'بندر', defense: 'پدافند', airbase: 'پایگاه هوایی', silo: 'سکوی موشک'};
-const PALETTE = ['#b5654a', '#5f7fa8', '#8a6a9e', '#b08d57', '#4f8a86', '#a85d70', '#7d8f69', '#6c6f9c', '#9c7a64', '#5c93a8'];
-let S, shapes, sel = null, tab = 'map', amount = 100, countryName = '', rot = 52, tilt = 25, zoom = 1, W, H, R, cx, cy, focused = false, timer, touching = false;
+const NAMES = {barracks: 'سربازخانه', factory: 'کارخانه', city: 'شهر', port: 'بندر', defense: 'پدافند', airbase: 'پایگاه هوایی', silo: 'سکوی موشک'};
+const PALETTE = ['#b5654a', '#5f7fa8', '#8a6a9e', '#b08d57', '#4f8a86', '#a85d70', '#7d8f69', '#6c6f9c', '#9c7a64', '#5c93a8', '#9a5f8a', '#6f8f8f'];
+let S, shapes, mode = null, sel = null, placing = null, tab = 'map', amount = 200, countryName = '';
+let rot = 52, tilt = 25, zoom = 1, W, H, R, cx, cy, timer, touching = false, focused = false, lastTouch = 0, seenLog = null;
+const effects = new Map();
 const color = id => PALETTE[[...String(id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 9973, 7) % PALETTE.length];
 const stars = Array.from({length: 90}, () => [Math.random(), Math.random(), Math.random() * 1.2]);
 const paths = Object.fromEntries(Object.entries(ICONS).map(([k, d]) => [k, new Path2D(d)]));
+const since = () => (performance.now() - S.at) / 1000;
 
-// ---------- کره ----------
+// ---------- هندسه کره ----------
 const vec = (lon, lat) => [Math.cos(lat*RAD)*Math.sin(lon*RAD), Math.sin(lat*RAD), Math.cos(lat*RAD)*Math.cos(lon*RAD)];
 function turn([x, y, z]) {
   const a = rot*RAD, b = tilt*RAD;
   const x1 = x*Math.cos(a) - z*Math.sin(a), z1 = x*Math.sin(a) + z*Math.cos(a);
   return [x1, y*Math.cos(b) - z1*Math.sin(b), y*Math.sin(b) + z1*Math.cos(b)];
 }
+function unproject(px, py) {  // نقطه لمس‌شده → طول و عرض جغرافیایی
+  const x = (px - cx)/R, y = (cy - py)/R, q = 1 - x*x - y*y;
+  if (q < 0) return null;
+  const z = Math.sqrt(q), a = rot*RAD, b = tilt*RAD;
+  const y0 = y*Math.cos(b) + z*Math.sin(b), z1 = z*Math.cos(b) - y*Math.sin(b);
+  return [Math.atan2(x*Math.cos(a) + z1*Math.sin(a), z1*Math.cos(a) - x*Math.sin(a))/RAD, Math.asin(Math.max(-1, Math.min(1, y0)))/RAD];
+}
 const screen = ([x, y]) => [cx + x*R, cy - y*R];
-const at = c => turn(vec(c.lon, c.lat));
+const at = (lon, lat) => turn(vec(lon, lat));
+const visible = ([x, y, z]) => z > 0 || Math.hypot(x, y) > 1;
+
+// نقطه‌ای در کسر t از یک مسیر چندتکه؛ height کمان پرواز است
+function along(route, t, height = 0) {
+  const pts = route.map(p => vec(p[0], p[1]));
+  const lens = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1], p[2] - pts[i][2]));
+  let left = t * lens.reduce((a, b) => a + b, 0), i = 0;
+  while (i < lens.length - 1 && left > lens[i]) left -= lens[i++];
+  const k = lens[i] ? Math.min(1, left / lens[i]) : 0, v = pts[i].map((x, j) => x + (pts[i + 1][j] - x) * k);
+  const n = Math.hypot(...v) || 1, lift = 1 + height * Math.sin(Math.PI * t);
+  return turn(v.map(x => x / n * lift));
+}
 
 function path(ring) {
   g.beginPath();
   let seen = false;
   ring.forEach((p, i) => {
-    let [x, y, z] = turn(vec(p[0], p[1]));
+    let [x, y, z] = at(p[0], p[1]);
     if (z >= 0) seen = true;
     else { const k = Math.hypot(x, y) || 1; x /= k; y /= k; }
     g[i ? 'lineTo' : 'moveTo'](...screen([x, y]));
@@ -100,25 +133,27 @@ function glyph(name, x, y, size, col) {
   g.save(); g.translate(x - size/2, y - size/2); g.scale(size/24, size/24);
   g.lineCap = g.lineJoin = 'round';
   g.strokeStyle = '#0b101b'; g.lineWidth = 5; g.stroke(paths[name]);
-  g.strokeStyle = col; g.lineWidth = 2.2; g.stroke(paths[name]);
+  g.strokeStyle = col; g.lineWidth = 2.200; g.stroke(paths[name]);
   g.restore();
 }
-
 function label(text, x, y, col = '#eee8da') {
   g.font = '600 10px Vazirmatn, tahoma'; g.textAlign = 'center'; g.textBaseline = 'middle';
   const w = g.measureText(text).width + 10;
-  g.fillStyle = 'rgba(8,12,22,.8)'; g.fillRect(x - w/2, y - 8, w, 16);
+  g.fillStyle = 'rgba(8,12,22,.78)'; g.fillRect(x - w/2, y - 8, w, 16);
   g.fillStyle = col; g.fillText(text, x, y);
 }
+const dot = (x, y, r, fill, alpha = 1) => { g.globalAlpha = Math.max(0, alpha); g.fillStyle = fill; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill(); g.globalAlpha = 1; };
+const ring = (x, y, r, col, alpha, width = 2) => { g.globalAlpha = Math.max(0, alpha); g.strokeStyle = col; g.lineWidth = width; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.stroke(); g.globalAlpha = 1; };
 
+// ---------- نقاشی ----------
 function draw() {
-  const d = devicePixelRatio || 1;
+  const d = devicePixelRatio || 1, now = performance.now();
   W = innerWidth; H = innerHeight;
   if (cv.width !== W*d || cv.height !== H*d) { cv.width = W*d; cv.height = H*d; }
   g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);
-  R = Math.max(90, Math.min(W*0.46, (H - 390)*0.52)) * zoom; cx = W/2; cy = 72 + (H - 390)/2;
+  R = Math.max(90, Math.min(W*0.46, (H - 400)*0.52)) * zoom; cx = W/2; cy = 94 + Math.max(90, (H - 400)/2);
   g.fillStyle = '#cdd5e4';
-  stars.forEach(([x, y, r]) => { g.globalAlpha = r/2.5; g.fillRect(x*W, y*H, r, r); });
+  stars.forEach(([x, y, r], i) => { g.globalAlpha = r/3 + Math.sin(now/900 + i)*.12; g.fillRect(x*W, y*H, r, r); });
   g.globalAlpha = 1;
   const glow = g.createRadialGradient(cx, cy, R*0.96, cx, cy, R*1.12);
   glow.addColorStop(0, 'rgba(120,160,205,.3)'); glow.addColorStop(1, 'rgba(120,160,205,0)');
@@ -126,43 +161,83 @@ function draw() {
   const sea = g.createRadialGradient(cx - R*0.35, cy - R*0.4, R*0.1, cx, cy, R);
   sea.addColorStop(0, '#2a4a6b'); sea.addColorStop(1, '#0c1828');
   g.fillStyle = sea; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
-  if (!S || !shapes) return;
+  if (!shapes) return;
   g.lineJoin = 'round';
-  const paint = (c, stroke, width, fill) => shapes[c.id].forEach(ring => {
-    if (!path(ring)) return;
+  const paint = (c, stroke, width, fill) => shapes[c.id].forEach(r => {
+    if (!path(r)) return;
     if (fill) { g.fillStyle = fill; g.fill(); }
     g.strokeStyle = stroke; g.lineWidth = width; g.stroke();
   });
-  S.cells.forEach(c => paint(c, 'rgba(222,214,196,.3)', 0.6, c.owner ? color(c.owner) : '#48565c'));
+  if (!S) return shapes.forEach((_, id) => paint({id}, 'rgba(222,214,196,.3)', .6, '#48565c'));  // صفحه منو
+  S.cells.forEach(c => paint(c, 'rgba(222,214,196,.28)', 0.6, c.owner ? color(c.owner) : '#48565c'));
   S.cells.filter(c => c.owner === S.me).forEach(c => paint(c, '#efe6cf', 1.5));
-  if (sel !== null) paint(S.cells[sel], '#fff', 2.5);
-  // سایه نرم برای حس حجم
+  if (sel !== null) paint(S.cells[sel], '#fff', 2.500);
   const shade = g.createRadialGradient(cx - R*0.35, cy - R*0.4, R*0.2, cx, cy, R*1.05);
-  shade.addColorStop(0, 'rgba(255,255,255,.07)'); shade.addColorStop(1, 'rgba(3,8,18,.5)');
-  g.fillStyle = shade; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+  shade.addColorStop(0, 'rgba(255,255,255,.07)'); shade.addColorStop(1, 'rgba(3,8,18,.45)');
+  g.fillStyle = shade; g.beginPath(); g.arc(cx, cy, Math.min(R, W + H), 0, 7); g.fill();
+  drawTrade(now);
+  drawBuildings(now);
+  drawLabels();
+  drawTreasure(now);
+  drawMarches(now);
+  drawBattles(now);
+  drawEffects(now);
+}
 
+function drawBuildings(now) {
+  const size = Math.max(9, Math.min(22, 7 + zoom*3));
+  S.buildings.forEach(b => {
+    if (zoom < 1.700 && S.cells[b.cell].owner !== S.me && b.cell !== sel) return;
+    const t = at(b.lon, b.lat); if (t[2] < 0.15) return;
+    const [x, y] = screen(t);
+    glyph(b.kind, x, y, size, S.cells[b.cell].owner === S.me ? '#f4dfae' : '#cfd3dc');
+    if (b.kind === 'factory') for (let i = 0; i < 3; i++) {  // دود کارخانه
+      const k = (now/1800 + i/3 + b.id*.17) % 1;
+      dot(x + size*.3 + k*6, y - size*.5 - k*13, 1.500 + k*3, '#d7dbe2', .55*(1 - k));
+    }
+    if (b.kind === 'city') dot(x + Math.sin(b.id)*size*.25, y - size*.15, 1.300, '#ffd98a', .5 + .5*Math.sin(now/420 + b.id));
+    if (b.kind === 'defense') ring(x, y, size*(.5 + (now/1600 + b.id*.3) % 1), '#8fc1e8', .5*(1 - (now/1600 + b.id*.3) % 1), 1);
+  });
+}
+
+function drawLabels() {
   const named = new Set();
   S.cells.forEach(c => {
-    const t = at(c); if (t[2] < 0.25) return;
-    const [x, y] = screen(t), size = Math.max(13, Math.min(18, R*0.06));
-    c.b.forEach((kind, i) => glyph(kind, x + (i - (c.b.length - 1)/2) * (size + 2), y, size, '#e9dcb9'));
-    if (c.owner && !named.has(c.owner) && S.players[c.owner]) { named.add(c.owner); label(S.players[c.owner].name, x, y - size - 4); }
+    const p = c.owner && S.players[c.owner];
+    const main = p && !named.has(c.owner);
+    const key = p && (c.owner === S.me || S.ranking.indexOf(c.owner) < 3 || zoom > 1.700);
+    if (!((main && key) || sel === c.id)) return;
+    const t = at(c.lon, c.lat); if (t[2] < 0.35) return;
+    if (main && key) named.add(c.owner);
+    const [x, y] = screen(t);
+    if (p && (main && key || sel === c.id)) label(`${p.name} · ${fa(p.soldiers)}`, x, y - 17, c.owner === S.me ? '#f4dfae' : '#eee8da');
+    if (sel === c.id) label(`مدافع: ${fa(c.guard)}`, x, y + 17, '#f3c58b');
   });
-  drawMarches();
-  drawBattles();
 }
 
-function arc(a, b, t, height) {
-  const v = a.map((x, k) => x + (b[k] - x) * t), len = Math.hypot(...v) || 1;
-  const lift = 1 + height * Math.sin(Math.PI * t);
-  return turn(v.map(x => x / len * lift));
+function drawTreasure(now) {
+  if (S.treasure === null) return;
+  const c = S.cells[S.treasure], t = at(c.lon, c.lat); if (t[2] < 0.15) return;
+  const [x, y] = screen(t), k = (now/1100) % 1;
+  ring(x, y, 8 + k*16, '#ffd56a', 1 - k);
+  glyph('treasure', x, y - Math.abs(Math.sin(now/350))*4, 18, '#ffd56a');
 }
-const visible = ([x, y, z]) => z > 0 || Math.hypot(x, y) > 1;
+
+function drawTrade(now) {  // کاروان‌های تجاری بین کشورهای دوست
+  S.trade.forEach(([a, b], n) => {
+    const A = S.cells.find(c => c.owner === a), B = S.cells.find(c => c.owner === b);
+    if (!A || !B) return;
+    for (let i = 0; i < 4; i++) {
+      const t = (now/5000 + i/4 + n*.13) % 1, p = along([[A.lon, A.lat], [B.lon, B.lat]], t, .1);
+      if (visible(p)) dot(...screen(p), 2, '#9fe0c8', .85);
+    }
+  });
+}
 
 function soldier(x, y, s, col, step, dir) {
   g.save(); g.translate(x, y - Math.abs(Math.cos(step))*s*0.6); g.scale(dir*s, s);
   g.lineCap = g.lineJoin = 'round';
-  const leg = Math.sin(step)*2.2;
+  const leg = Math.sin(step)*2.200;
   const figure = () => { g.beginPath(); g.moveTo(-leg, 5); g.lineTo(0, 1.500); g.lineTo(leg, 5); g.moveTo(0, 1.500); g.lineTo(.3, -2); g.moveTo(-2, .8); g.lineTo(3.600, -3.400); g.stroke(); };
   g.strokeStyle = '#0b101b'; g.lineWidth = 3.200; figure();
   g.strokeStyle = col; g.lineWidth = 1.500; figure();
@@ -170,63 +245,90 @@ function soldier(x, y, s, col, step, dir) {
   g.restore();
 }
 
-function drawMarches() {
-  const now = performance.now();
+function drawMarches(now) {
   S.marches.forEach(m => {
-    const from = S.cells[m.src], to = S.cells[m.cell], a = vec(from.lon, from.lat), b = vec(to.lon, to.lat);
     const rocket = m.kind === 'missile' || m.kind === 'nuke';
-    const height = rocket ? 0.35 : m.kind === 'air' ? 0.2 : 0.04;
-    const col = m.kind === 'nuke' ? '#e8894a' : m.mine ? '#f0e4c2' : '#e0777a';
-    const done = Math.min(1, Math.max(0, 1 - (m.left - (now - S.at)/1000) / m.travel));
-    g.strokeStyle = col; g.globalAlpha = .7; g.lineWidth = 1.4; g.setLineDash(rocket ? [] : [4, 6]); g.lineDashOffset = -now/80;
+    const height = rocket ? 0.3 : m.kind === 'air' ? 0.16 : 0;
+    const col = m.kind === 'nuke' ? '#f09a54' : m.mine ? '#f4e6bd' : m.enemy ? '#ff7a7f' : '#b9c4d8';
+    const done = Math.min(1, Math.max(0, 1 - (m.left - since())/m.travel));
+    g.strokeStyle = col; g.globalAlpha = m.mine || m.enemy ? .75 : .45; g.lineWidth = 1.300;
+    g.setLineDash(rocket ? [] : [3, 5]); g.lineDashOffset = -now/80;
     g.beginPath();
     let pen = false;
-    for (let i = 0; i <= 40; i++) {
-      const t = i/40 * (rocket ? done : 1), p = arc(a, b, t, height);
+    const steps = Math.max(40, m.route.length * 4);
+    for (let i = 0; i <= steps; i++) {
+      const p = along(m.route, i/steps * (rocket ? done : 1), height * (rocket ? 1 : 1));
       if (!visible(p)) { pen = false; continue; }
       g[pen ? 'lineTo' : 'moveTo'](...screen(p)); pen = true;
     }
     g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
-    const p = arc(a, b, done, height);
+    const p = along(m.route, done, height);
     if (!visible(p)) return;
-    const [x, y] = screen(p), q = screen(arc(a, b, Math.min(1, done + .02), height)), o = screen(arc(a, b, Math.max(0, done - .02), height));
+    const [x, y] = screen(p), q = screen(along(m.route, Math.min(1, done + .015), height)), o = screen(along(m.route, Math.max(0, done - .015), height));
     const dx = q[0] - o[0], dy = q[1] - o[1], len = Math.hypot(dx, dy) || 1;
     if (rocket) {
-      g.fillStyle = col; g.beginPath(); g.arc(x, y, m.kind === 'nuke' ? 4.500 : 3, 0, 7); g.fill();
+      for (let i = 1; i < 6; i++) dot(x - dx/len*i*4, y - dy/len*i*4, 4 - i*.55, i < 3 ? '#ffd9a0' : '#9aa3b5', .8 - i*.12);
+      dot(x, y, m.kind === 'nuke' ? 4.500 : 3, col);
     } else if (m.kind === 'air') {
-      g.save(); g.translate(x, y); g.rotate(Math.atan2(dy, dx) + Math.PI/2); glyph('airbase', 0, 0, 17, col); g.restore();
-    } else if (m.kind === 'sea') {
-      g.save(); g.translate(x, y); g.fillStyle = col; g.strokeStyle = '#0b101b';
-      g.beginPath(); g.moveTo(-9, 0); g.lineTo(9, 0); g.lineTo(5, 5); g.lineTo(-6, 5); g.closePath(); g.moveTo(-3, 0); g.lineTo(-3, -5); g.lineTo(3, -5); g.lineTo(3, 0); g.fill(); g.stroke(); g.restore();
+      g.save(); g.translate(x, y); g.rotate(Math.atan2(dy, dx) + Math.PI/2); glyph('plane', 0, 0, 18, col); g.restore();
+    } else if (m.kind === 'sea') {  // ناو
+      for (let i = 1; i < 4; i++) dot(x - dx/len*(8 + i*4), y - dy/len*(8 + i*4), 2.500 - i*.4, '#cfe6f5', .6 - i*.14);
+      g.save(); g.translate(x, y); g.rotate(Math.atan2(dy, dx)); g.fillStyle = col; g.strokeStyle = '#0b101b';
+      g.beginPath(); g.moveTo(11, 0); g.lineTo(4, 4.500); g.lineTo(-9, 4.500); g.lineTo(-9, -4.500); g.lineTo(4, -4.500); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#26324a'; g.fillRect(-5, -2, 7, 4); g.restore();
     } else {
       [-1, 0, 1].forEach(k => soldier(x + dx/len*9*k, y + dy/len*9*k, .9, col, now/110 + k*1.700, dx >= 0 ? 1 : -1));
     }
-    if (m.n) label(fa(m.n), x, y - 18, col);
+    if (m.n && (m.mine || m.enemy || zoom > 1.800)) label(fa(m.n), x, y - 17, col);
   });
 }
 
-function drawBattles() {
-  const now = performance.now();
+function drawBattles(now) {
   S.battles.forEach(b => {
-    const t = at(S.cells[b.cell]); if (t[2] < 0.1) return;
+    const c = S.cells[b.cell], t = at(c.lon, c.lat); if (t[2] < 0.1) return;
     const [x, y] = screen(t);
-    for (let i = 0; i < 6; i++) {  // جرقه‌های درگیری
-      const k = (now/500 + i*.37) % 1, angle = i*2.400 + Math.floor(now/500 + i*.37);
-      g.globalAlpha = 1 - k; g.fillStyle = i % 2 ? '#ffd9a0' : '#e8894a';
-      g.beginPath(); g.arc(x + Math.cos(angle)*k*18, y + Math.sin(angle)*k*18, 2.500*(1 - k) + 1, 0, 7); g.fill();
+    for (let i = 0; i < 7; i++) {
+      const k = (now/450 + i*.37) % 1, angle = i*2.400 + Math.floor(now/450 + i*.37);
+      dot(x + Math.cos(angle)*k*17, y + Math.sin(angle)*k*17, 2.500*(1 - k) + .8, i % 2 ? '#ffd9a0' : '#e8894a', 1 - k);
     }
-    g.globalAlpha = 1;
-    glyph('attack', x, y, 18, '#f3c58b');
-    label(`${fa(b.a)} ⁄ ${fa(b.d)}`, x, y + 20, '#f3c58b');
+    glyph('attack', x, y, 16, '#f3c58b');
+    if (b.side || zoom > 1.500) label(`${fa(b.a)} ⁄ ${fa(b.d)}`, x, y + 18, '#f3c58b');
+  });
+}
+
+function drawEffects(now) {  // انفجارها
+  effects.forEach((e, id) => {
+    const life = {nuke: 4200, missile: 2200, intercept: 1400, capture: 1600}[e.kind], k = (now - e.start)/life;
+    if (k >= 1) return;
+    const t = at(e.lon, e.lat); if (t[2] < 0.05 || k < 0) return;
+    const [x, y] = screen(t), ease = 1 - (1 - k)**3;
+    if (e.kind === 'capture') return ring(x, y, ease*30, '#f4e6bd', 1 - k, 3);
+    if (e.kind === 'intercept') { ring(x, y - 22, ease*22, '#9fd2ff', 1 - k, 3); return dot(x, y - 22, 7*(1 - k), '#fff', 1 - k); }
+    const size = e.kind === 'nuke' ? 70 : 32;
+    if (e.kind === 'nuke' && k < .25) { g.globalAlpha = .6*(1 - k/.25); g.fillStyle = '#fff3d0'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+    ring(x, y, ease*size*1.600, '#ffd9a0', 1 - k, 3);
+    for (let i = 0; i < 18; i++) {
+      const a = i*2.400 + id, d = ease*size*(.4 + (i % 5)/6);
+      dot(x + Math.cos(a)*d, y + Math.sin(a)*d*.7, (1 - k)*(e.kind === 'nuke' ? 8 : 4.500), ['#fff1c4', '#ffb35c', '#e8663a', '#6d6a70'][i % 4], 1 - k*.8);
+    }
+    dot(x, y, size*.45*(1 - k) + 2, '#ffe9b0', 1 - k);
+    if (e.kind === 'nuke') {  // ابر قارچی
+      const up = ease*size;
+      for (let i = 0; i < 5; i++) dot(x + Math.sin(i*2 + k*5)*3, y - up*i/5, 7, '#c9795a', .8*(1 - k));
+      [-16, -8, 0, 8, 16].forEach((o, i) => dot(x + o*(1 + k), y - up - (i % 2)*5, 14 - Math.abs(o)/3, i % 2 ? '#e8894a' : '#a9807a', .9*(1 - k)));
+    }
   });
 }
 
 let last = 0;
 function animate(now) {
-  if ((S?.marches.length || S?.battles.length) && now - last > 50) { last = now; draw(); }
+  if (!document.hidden && now - last > 45) {
+    // وقتی کسی دست نزده، کره آرام می‌چرخد
+    if (!placing && sel === null && !pointers.size && zoom < 1.300 && now - lastTouch > 6000) rot += (now - last)*.0025;
+    last = now; draw();
+  }
   requestAnimationFrame(animate);
 }
-requestAnimationFrame(animate);
 
 // ---------- رابط ----------
 function el(tag, props = {}, ...kids) {  // بدون innerHTML تا نام‌ها نتوانند کد تزریق کنند
@@ -240,16 +342,19 @@ function ico(name) {
 }
 const btn = (icon, text, onclick, cls = '', disabled = false, note = '') =>
   el('button', {className: cls, onclick, disabled}, ico(icon), el('span', {textContent: text}), note ? el('small', {textContent: note}) : null);
+const wide = (text, onclick, cls = 'gold', disabled = false) => el('button', {className: cls + ' wide', textContent: text, onclick, disabled});
 const title = (text, sub) => el('div', {className: 'title'}, el('span', {textContent: text}), el('small', {textContent: sub}));
-const hint = text => el('small', {textContent: text});
-function toast(text) {
-  $('toast').textContent = text; $('toast').classList.add('show');
-  clearTimeout(timer); timer = setTimeout(() => $('toast').classList.remove('show'), 2600);
+const hint = text => el('div', {}, el('small', {textContent: text}));
+
+function pop(text, bad) {  // اعلان چندثانیه‌ای
+  const e = el('div', {className: 'pop' + (bad ? ' bad' : ''), textContent: text});
+  $('pops').append(e); setTimeout(() => e.remove(), 4000);
+  while ($('pops').children.length > 2) $('pops').firstChild.remove();
 }
-const ago = s => s < 60 ? 'همین حالا' : s < 3600 ? `${fa(s/60|0)} دقیقه پیش` : `${fa(s/3600|0)} ساعت پیش`;
+const ago = s => s < 60 ? 'همین حالا' : `${fa(s/60|0)} دقیقه پیش`;
 const ask = text => new Promise(ok => tg?.isVersionAtLeast?.('6.2') && tg.initData ? tg.showConfirm(text, ok) : ok(confirm(text)));
 async function act(action, extra, done) {
-  if (await call(action, extra)) { toast(done); tg?.HapticFeedback?.notificationOccurred('success'); }
+  if (await call(action, extra)) { if (done) pop(done); tg?.HapticFeedback?.notificationOccurred('success'); return true; }
 }
 
 function slider(max) {
@@ -259,63 +364,96 @@ function slider(max) {
   return el('div', {className: 'range'}, input, num);
 }
 
+function zoomTo(id) {
+  const c = S.cells[id];
+  const far = Math.max(...shapes[id].flat().map(p => { const a = vec(...p), b = vec(c.lon, c.lat); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }));
+  rot = c.lon; tilt = c.lat; zoom = Math.max(1, Math.min(9, .75 / (far || .1)));
+}
+
+function startMode(m) { mode = m; S = null; sel = placing = null; seenLog = null; focused = false; zoom = 1; effects.clear(); hud(true); call('view'); }
+function menu() { mode = null; S = null; sel = placing = null; zoom = 1; hud(true); draw(); }
+
+const menuPanel = () => [title('خط‌ونشان', 'مسابقه ۶۰ دقیقه‌ای'),
+  hint('در پایان زمان، کسی برنده است که بیشترین درصد خاک را دارد.'),
+  wide('تمرین با ربات‌ها', () => startMode('solo')),
+  wide('مسابقه آنلاین', () => startMode('online'), 'primary'),
+  hint('برای یادگیری، اول تمرین را امتحان کن.')];
+
 function joinPanel() {
-  const c = sel === null ? null : S.cells[sel], free = c && !c.owner && !S.battles.some(b => b.cell === sel);
+  const c = sel === null ? null : S.cells[sel], free = c && !c.owner;
+  const none = S.cells.every(x => x.owner);
+  if (none) return [title('جای خالی نیست', ''), hint('همه سرزمین‌ها گرفته شده‌اند.'),
+    mode === 'solo' ? wide('تمرین تازه', () => act('restart')) : null, wide('بازگشت', menu, '')];
   const input = el('input', {type: 'text', maxLength: 20, placeholder: 'نام کشورت', value: countryName, oninput: e => countryName = e.target.value});
-  return [title('کشورت را بساز', 'هر که زودتر بگیرد، مال اوست'), input,
-    hint(!c ? 'کره را بچرخان و یک سرزمین آزاد را لمس کن.' : !free ? 'این سرزمین گرفته شده است.' : c.coast ? 'سرزمین آزاد و ساحلی (امکان ساخت بندر)' : 'سرزمین آزاد و بدون ساحل'),
-    el('button', {className: 'gold wide', disabled: !free, textContent: 'شروع از این سرزمین', onclick: () => act('join', {name: countryName, cell: sel}, 'کشورت ساخته شد')})];
+  return [title(mode === 'solo' ? 'تمرین با ربات‌ها' : 'مسابقه آنلاین', 'کشورت را بساز'), input,
+    hint(!c ? 'کره را بچرخان و یک سرزمین آزاد را لمس کن.' : !free ? 'این سرزمین گرفته شده است.' : c.coast ? 'سرزمین آزاد و ساحلی (امکان بندر)' : 'سرزمین آزاد و بدون ساحل'),
+    wide('شروع از این سرزمین', () => act('join', {name: countryName, cell: sel}, 'کشورت ساخته شد'), 'gold', !free),
+    wide('بازگشت', menu, '')];
+}
+
+function overPanel() {
+  return [title('مسابقه تمام شد', S.winner ? `برنده: ${S.winner}` : 'بدون برنده'),
+    ...S.ranking.slice(0, 5).map((id, i) => row(id, `${fa(i + 1)}. ${S.players[id].name}`, el('b', {textContent: `${fa(S.players[id].percent)}٪`}))),
+    wide('مسابقه تازه', async () => { if (await act('restart')) { sel = null; zoom = 1; focused = false; } }),
+    wide('بازگشت', menu, '')];
+}
+
+function placingPanel() {
+  const what = placing.action === 'build' ? NAMES[placing.kind] : placing.kind === 'nuke' ? 'هدف بمب' : 'هدف موشک';
+  return [title(what, 'محل را انتخاب کن'),
+    hint(placing.kind === 'port' ? 'کنار ساحل خاک خودت را لمس کن.' : placing.action === 'build' ? 'هر نقطه‌ای از این سرزمین را که می‌خواهی لمس کن. با فاصله بساز تا با یک موشک همه نابود نشوند.' : 'ساختمانی را که می‌خواهی نابود کنی لمس کن.'),
+    hint('با دو انگشت می‌توانی بزرگ‌نمایی کنی.'),
+    wide('انصراف', () => { placing = null; hud(true); }, '')];
 }
 
 function battlePanel(b) {
   const total = (b.a + b.d) || 1, mine = b.side;
   return [title('نبرد در جریان', mine === 'a' ? 'تو مهاجمی' : mine === 'd' ? 'تو مدافعی' : 'نبرد دیگران'),
-    el('div', {className: 'bar'}, el('div', {style: `width:${b.a/total*100}%;background:#a8484a`}), el('div', {style: `width:${b.d/total*100}%;background:#5f7fa8`})),
-    el('div', {className: 'title'}, hint(`مهاجم: ${fa(b.a)}`), hint(`مدافع: ${fa(b.d)}`)),
+    el('div', {className: 'meter'}, el('div', {style: `width:${b.a/total*100}%;background:#a8484a`}), el('div', {style: `width:${b.d/total*100}%;background:#5f7fa8`})),
+    el('div', {className: 'title'}, el('small', {textContent: `مهاجم: ${fa(b.a)}`}), el('small', {textContent: `مدافع: ${fa(b.d)}`})),
     mine ? slider(S.my.soldiers) : null,
     mine ? el('div', {className: 'grid'}, btn('army', 'نیروی کمکی', () => act('reinforce', {cell: b.cell, n: amount}, 'نیرو رسید'), 'gold', !S.my.soldiers),
       mine === 'a' ? btn('log', 'عقب‌نشینی', () => act('retreat', {cell: b.cell}, 'عقب‌نشینی شد'), '', false, '۸۰٪ برمی‌گردند') : null) : null];
 }
 
 function buildPanel(c) {
-  const full = c.b.length >= S.rules.slots;
-  return [title('خاک تو', `${fa(c.b.length)} از ${fa(S.rules.slots)} زیرساخت${c.coast ? '، ساحلی' : ''}`),
-    el('div', {className: 'grid'}, ...Object.entries(S.rules.buildings).map(([kind, cost]) => {
-      const built = c.b.includes(kind);
-      return btn(kind, NAMES[kind], () => act('build', {cell: c.id, kind}, `${NAMES[kind]} ساخته شد`), built ? 'built' : '',
-        built || full || S.my.money < cost || (kind === 'port' && !c.coast), built ? 'ساخته شده' : fa(cost));
-    })),
-    hint('زیرساخت‌ها را پخش کن؛ یک موشک همه موارد یک سرزمین را نابود می‌کند.')];
+  const count = S.buildings.filter(b => b.cell === c.id).length;
+  return [title('خاک تو', `${fa(count)} از ${fa(S.rules.slots)} زیرساخت · مدافع ${fa(c.guard)}`),
+    el('div', {className: 'grid four'}, ...Object.entries(S.rules.buildings).map(([kind, cost]) =>
+      btn(kind, NAMES[kind], () => { placing = {action: 'build', kind, cell: c.id}; zoomTo(c.id); hud(true); }, '',
+        count >= S.rules.slots || S.my.money < cost || (kind === 'port' && !c.coast), money(cost).replace(' $', '$'))))];
 }
 
 function targetPanel(c) {
   const p = c.owner && S.players[c.owner], my = S.my, r = S.rules;
-  const go = (action, kind, done) => async () => {
-    if (p?.friend && !await ask(`${p.name} دوست توست. خیانت می‌کنی؟`)) return;
-    act(action, {cell: c.id, kind, n: kind === 'air' ? Math.min(amount, r.air) : amount}, done);
-  };
-  const attack = (kind, text, ok, why, icon) => btn(icon, text, go('attack', kind, 'نیروها حرکت کردند'), 'primary',
-    !ok || p?.shield || !my.soldiers || my.money < r.attacks[kind], !ok ? why : r.attacks[kind] ? fa(r.attacks[kind]) : 'رایگان');
-  const strike = (kind, text) => btn('bomb', text, async () => await ask(`${text} پرتاب شود؟`) && go('strike', kind, 'پرتاب شد')(), '',
-    !my.has.silo || p?.shield || my.money < r.strikes[kind], my.has.silo ? fa(r.strikes[kind]) : 'نیاز به سکو');
-  return [title(p ? p.name : 'سرزمین بی‌طرف', (p?.shield ? 'زیر سپر' : p?.friend ? 'دوست تو' : c.coast ? 'ساحلی' : 'بدون ساحل') + (c.b.length ? `، ${c.b.map(k => NAMES[k]).join(' و ')}` : '')),
+  const betrayOk = async () => !p?.friend || await ask(`${p.name} دوست توست. خیانت می‌کنی؟`);
+  const attack = (kind, text, ok, why, icon) => btn(icon, text, async () => {
+    if (await betrayOk()) act('attack', {cell: c.id, kind, n: kind === 'air' ? Math.min(amount, r.air) : amount}, 'نیروها حرکت کردند');
+  }, 'primary', !ok || p?.shield || !my.soldiers || my.money < r.attacks[kind], !ok ? why : r.attacks[kind] ? money(r.attacks[kind]) : 'رایگان');
+  const strike = (kind, text) => btn('bomb', text, async () => {
+    if (!await betrayOk()) return;
+    placing = {action: 'strike', kind, cell: c.id}; zoomTo(c.id); hud(true);
+  }, '', !my.has.silo || p?.shield || my.money < r.strikes[kind], my.has.silo ? money(r.strikes[kind]) : 'نیاز به سکو');
+  return [title(p ? p.name : 'سرزمین بی‌طرف', p?.shield ? 'زیر سپر' : p?.friend ? 'دوست تو' : c.coast ? 'ساحلی' : 'بدون ساحل'),
+    hint(p ? `مدافع این سرزمین: ${fa(c.guard)} · کل ارتش آماده: ${fa(p.soldiers)}` : `مدافع محلی: ${fa(c.guard)}`),
     slider(my.soldiers),
     el('div', {className: 'grid'},
       attack('land', 'زمینی', c.near, 'همسایه نیست', 'attack'),
       attack('sea', 'دریایی', c.coast && my.has.port, c.coast ? 'نیاز به بندر' : 'ساحل ندارد', 'port'),
-      attack('air', 'هوایی', my.has.airbase, 'نیاز به پایگاه', 'airbase'),
-      p ? strike('missile', 'موشک') : null, p ? strike('nuke', 'بمب اتمی') : null)];
+      attack('air', 'هوایی', my.has.airbase, 'نیاز به پایگاه', 'plane'),
+      p ? strike('missile', 'موشک') : null, p ? strike('nuke', 'بمب اتمی') : null,
+      p && !p.friend ? btn('friend', p.offered ? 'قبول دوستی' : p.asked ? 'فرستاده شد' : 'دوستی', () => act('friend', {other: c.owner}, 'ثبت شد'), '', p.asked) : null)];
 }
 
 function homePanel() {
-  const my = S.my, t = fa(S.rules.tick);
+  const my = S.my;
   const ops = [...S.battles.filter(b => b.side).map(b => [b.cell, `نبرد: ${fa(b.a)} در برابر ${fa(b.d)}`, 'attack']),
-    ...S.marches.filter(m => m.kind !== 'nuke' || m.mine).map(m => [m.cell, `${m.mine ? 'عملیات تو' : 'دشمن در راه'}: ${fa(Math.ceil(m.left))} ثانیه`, m.n ? 'army' : 'bomb'])];
-  return [title(my.name, `درآمد: ${fa(my.income)} در هر ${t} ثانیه`),
-    el('div', {}, hint(`تولید کالا ${fa(my.goods)}، فروش داخلی ${fa(my.home)}، صادرات ${fa(my.export)}. رشد ارتش ${fa(my.growth)}، سقف ${fa(my.cap)}.`)),
-    my.goods > my.home + my.export ? el('div', {}, hint('کالای فروش‌نرفته داری: شهر بساز یا دوست پیدا کن.')) : null,
+    ...S.marches.filter(m => m.mine || m.enemy).map(m => [m.cell, `${m.mine ? 'عملیات تو' : `حمله ${m.who}`} · ${fa(Math.max(0, Math.ceil(m.left - since())))} ثانیه`, m.n ? 'army' : 'bomb'])];
+  return [title(my.name, `درآمد: ${money(my.income)} هر ${fa(S.rules.tick)} ثانیه`),
+    hint(`رشد ارتش ${fa(my.growth)} (سقف ${fa(my.cap)}) · کالا ${fa(my.goods)}، فروش داخلی ${fa(my.home)}، صادرات ${fa(my.export)}`),
+    my.goods > my.home + my.export ? hint('کالای فروش‌نرفته داری: شهر بساز یا دوست پیدا کن.') : null,
     ...ops.map(([cell, text, icon]) => el('div', {className: 'item', onclick: () => select(cell, true)}, ico(icon), el('span', {textContent: text}))),
-    ops.length ? null : el('div', {}, hint('یک سرزمین را روی کره لمس کن: در خاک خودت بساز، به بقیه حمله کن.'))];
+    ops.length ? null : hint('در خاک خودت بساز، یا یک سرزمین دیگر را لمس کن و حمله کن.')];
 }
 
 function mapPanel() {
@@ -326,96 +464,134 @@ function mapPanel() {
 
 const row = (id, text, ...extra) => el('div', {className: 'item'}, el('span', {className: 'dot', style: `background:${color(id)}`}), el('span', {textContent: text}), ...extra);
 function friendPanel() {
-  const others = Object.entries(S.players).filter(([id]) => id !== S.me).sort((a, b) => b[1].offered - a[1].offered);
-  return others.length ? others.map(([id, p]) => row(id, p.name + (p.friend ? '، دوست' : p.offered ? '، پیشنهاد دوستی داده' : ''),
-    p.friend ? btn('log', 'لغو پیمان', async () => await ask('پیمان دوستی لغو شود؟') && act('break', {other: id}, 'پیمان لغو شد'))
-             : btn('friend', p.offered ? 'پذیرفتن' : 'پیشنهاد دوستی', () => act('friend', {other: id}, p.offered ? 'دوست شدید' : 'پیشنهاد فرستاده شد'), p.offered ? 'gold' : '')))
+  const others = Object.entries(S.players).filter(([id]) => id !== S.me).sort((a, b) => b[1].offered - a[1].offered || b[1].friend - a[1].friend);
+  return others.length ? others.map(([id, p]) => row(id, `${p.name} · ${fa(p.soldiers)} سرباز${p.friend ? ' · دوست' : ''}`,
+    ...(p.friend ? [btn('log', 'لغو', async () => await ask('پیمان دوستی لغو شود؟') && act('break', {other: id}, 'پیمان لغو شد'))]
+      : p.offered ? [btn('friend', 'قبول', () => act('friend', {other: id}), 'gold'), btn('log', 'رد', () => act('decline', {other: id}, 'رد شد'))]
+      : [btn('friend', p.asked ? 'فرستاده شد' : 'دوستی', () => act('friend', {other: id}, 'پیشنهاد فرستاده شد'), '', p.asked)])))
     : [hint('هنوز بازیکن دیگری وارد نشده است.')];
 }
-const rankPanel = () => Object.entries(S.players).sort((a, b) => b[1].size - a[1].size)
-  .map(([id, p], i) => row(id, `${fa(i + 1)}. ${p.name}${id === S.me ? ' (تو)' : ''}`, el('b', {textContent: `${fa(p.percent)}٪ خاک`})));
-const logPanel = () => S.log.length ? S.log.map(([s, text]) => el('div', {className: 'item'}, el('span', {textContent: text}), el('small', {textContent: ago(s)}))) : [hint('هنوز خبری نیست.')];
+const rankPanel = () => [
+  ...Object.entries(S.players).sort((a, b) => b[1].size - a[1].size || b[1].soldiers - a[1].soldiers)
+    .map(([id, p], i) => row(id, `${fa(i + 1)}. ${p.name}${id === S.me ? ' (تو)' : p.bot ? ' · ربات' : ''}`, el('small', {textContent: `${fa(p.soldiers)} سرباز`}), el('b', {textContent: `${fa(p.percent)}٪`}))),
+  mode === 'solo' ? wide('تمرین از نو', async () => await ask('تمرین از اول شروع شود؟') && act('restart'), '') : null,
+  wide('خروج به منو', menu, '')];
+const logPanel = () => S.log.length ? S.log.map(([, s, text]) => el('div', {className: 'item'}, el('span', {textContent: text}), el('small', {textContent: ago(s)}))) : [hint('هنوز خبری نیست.')];
 
 const stat = (icon, value, text) => el('div', {className: 'stat'}, el('b', {}, ico(icon), el('span', {textContent: value})), el('small', {textContent: text}));
+function clock() {
+  if (!S || S.left === null) return $('bar').replaceChildren();
+  const left = Math.max(0, Math.ceil(S.left - (S.over ? 0 : since()))), two = n => fa(n).padStart(2, '۰');
+  const wars = S.battles.length, moving = S.marches.length;
+  $('bar').replaceChildren(el('div', {className: 'pill', textContent: `${two(left/60|0)}:${two(left % 60)}`}),
+    wars || moving ? el('div', {className: 'pill', textContent: `${fa(wars)} نبرد · ${fa(moving)} لشکرکشی`}) : el('span'));
+}
+
 function hud(force) {
-  if (!S) return;
-  const my = S.my, short = n => n < 100000 ? fa(n) : `${fa(Math.floor(n/1000))} هزار`;
-  $('top').replaceChildren(...(my ? [stat('money', short(my.money), 'پول'), stat('army', short(my.soldiers), 'سرباز'), stat('land', `${fa(my.percent)}٪`, 'خاک جهان'), stat('rank', fa(my.rank), 'رتبه')]
-    : [el('div', {style: 'grid-column:1/-1;text-align:center;padding:6px;font-weight:800', textContent: 'خط‌ونشان'})]));
-  document.querySelector('nav').style.visibility = my ? 'visible' : 'hidden';
+  const my = S?.my;
+  $('top').replaceChildren(...(my ? [stat('money', money(my.money).replace(' $', ''), 'دلار'), stat('army', fa(my.soldiers), 'سرباز'), stat('land', `${fa(my.percent)}٪`, 'خاک جهان'), stat('rank', fa(my.rank), 'رتبه')]
+    : [el('div', {style: 'grid-column:1/-1;text-align:center;padding:5px;font-weight:800', textContent: 'خط‌ونشان'})]));
+  document.querySelector('nav').style.visibility = my && !S.over ? 'visible' : 'hidden';
+  clock();
   // وقتی کاربر مشغول تایپ یا کشیدن لغزنده است، پنل را عوض نکن
   if (!force && (touching || document.activeElement?.type === 'text')) return;
   const top = $('sheet').scrollTop;
-  const panel = !my ? joinPanel : {map: mapPanel, friend: friendPanel, rank: rankPanel, log: logPanel}[tab];
+  const panel = !mode ? menuPanel : !S ? () => [hint('در حال اتصال…'), wide('بازگشت', menu, '')] : S.over ? overPanel : !my ? joinPanel
+    : placing ? placingPanel : {map: mapPanel, friend: friendPanel, rank: rankPanel, log: logPanel}[tab];
   $('sheet').replaceChildren(...panel().filter(Boolean));
   $('sheet').scrollTop = top;
 }
 function select(id, move) {
   sel = id; tab = 'map';
   if (move) { rot = S.cells[id].lon; tilt = S.cells[id].lat; }
-  nav(); document.activeElement?.blur(); $('sheet').scrollTop = 0; hud(true); draw();
+  nav(); document.activeElement?.blur(); $('sheet').scrollTop = 0; hud(true);
 }
 function nav() {
   const tabs = [['map', 'land', 'نقشه'], ['friend', 'friend', 'دیپلماسی'], ['rank', 'rank', 'رتبه‌بندی'], ['log', 'log', 'گزارش‌ها']];
   document.querySelector('nav').replaceChildren(...tabs.map(([id, icon, text]) => el('button', {className: tab === id ? 'on' : '', onclick: () => {
-    if (tab === id && id === 'map') sel = null;  // لمس دوباره «نقشه»: صفحه فرماندهی
-    tab = id; nav(); $('sheet').scrollTop = 0; hud(true); draw();
+    if (tab === id && id === 'map') { sel = null; zoom = 1; }
+    tab = id; placing = null; nav(); $('sheet').scrollTop = 0; hud(true);
   }}, ico(icon), text)));
 }
 $('sheet').addEventListener('pointerdown', e => { if (e.target.type === 'range') touching = true; });
 addEventListener('pointerup', () => touching = false);
 addEventListener('pointercancel', () => touching = false);
 
-let busy = 0;
+function absorb(d) {
+  const first = seenLog === null;
+  const newest = d.log.length ? d.log[0][0] : 0;
+  if (!first) d.log.filter(e => e[0] > seenLog).slice(0, 3).reverse().forEach(e => pop(e[2], /هشدار|خیانت|آژیر|رد کرد|شکست|فتح کرد/.test(e[2])));
+  seenLog = Math.max(newest, seenLog || 0);
+  d.events.forEach(e => {
+    if (effects.has(e.id)) return;
+    effects.set(e.id, {...e, start: performance.now() - (e.age > 3 ? e.age*1000 : 0)});
+    if (e.kind === 'nuke' || e.kind === 'missile') tg?.HapticFeedback?.impactOccurred('heavy');
+  });
+}
+
+let latest = 0;
 async function call(action, extra = {}) {
-  const mine = ++busy;
+  const mine = ++latest, forMode = mode;
+  if (!forMode) return false;
   try {
     const r = await fetch('/api', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({initData: tg?.initData || '', action, ...extra})});
+      body: JSON.stringify({initData: tg?.initData || '', mode: forMode, action, ...extra})});
     const d = await r.json();
-    if (d.error) { toast(d.error); return false; }
-    if (mine !== busy && action === 'view') return true;  // پاسخ قدیمی
+    if (forMode !== mode) return false;
+    if (d.error) { pop(d.error, true); return false; }
+    if (action === 'view' && mine !== latest) return true;  // پاسخ قدیمی
+    if (action === 'restart') { seenLog = null; sel = placing = null; effects.clear(); focused = false; tab = 'map'; nav(); }
+    absorb(d);
     S = d; S.at = performance.now();
+    if (!S.my) placing = null;
     if (!focused) { const home = S.cells.find(c => c.owner === S.me); if (home) { rot = home.lon; tilt = home.lat; focused = true; } }
     if (action === 'join') { document.activeElement?.blur(); sel = null; }
-    hud(action !== 'view'); draw(); return true;
-  } catch { toast('ارتباط برقرار نشد'); return false; }
+    hud(action !== 'view'); return true;
+  } catch (err) { console.error(err); pop('ارتباط برقرار نشد', true); return false; }
 }
 
 // ---------- لمس ----------
 const pointers = new Map(); let moved = 0;
-const clampZoom = z => Math.min(3.500, Math.max(.8, z));
-cv.onpointerdown = e => { document.activeElement?.blur(); cv.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); if (pointers.size === 1) moved = 0; };
+const clampZoom = z => Math.min(10, Math.max(.8, z));
+cv.onpointerdown = e => { lastTouch = performance.now(); document.activeElement?.blur(); cv.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); if (pointers.size === 1) moved = 0; };
 cv.onpointermove = e => {
   const old = pointers.get(e.pointerId); if (!old) return;
+  lastTouch = performance.now();
   const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
   const dx = e.clientX - old[0], dy = e.clientY - old[1]; moved += Math.abs(dx) + Math.abs(dy);
   if (other) { zoom = clampZoom(zoom * Math.hypot(e.clientX - other[0], e.clientY - other[1]) / (Math.hypot(old[0] - other[0], old[1] - other[1]) || 1)); moved += 20; }
-  else { rot -= dx*.35/zoom; tilt = Math.max(-80, Math.min(80, tilt + dy*.35/zoom)); }
-  pointers.set(e.pointerId, [e.clientX, e.clientY]); draw();
+  else { rot -= dx*.35/zoom; tilt = Math.max(-85, Math.min(85, tilt + dy*.35/zoom)); }
+  pointers.set(e.pointerId, [e.clientX, e.clientY]);
 };
 cv.onpointercancel = e => pointers.delete(e.pointerId);
 cv.onpointerup = e => {
   pointers.delete(e.pointerId);
-  if (moved > 8 || !S || !shapes || Math.hypot(e.clientX - cx, e.clientY - cy) > R) return;
-  const d = devicePixelRatio || 1, front = S.cells.filter(c => at(c)[2] > 0);
-  let best = front.find(c => shapes[c.id].some(ring => path(ring) && g.isPointInPath(e.clientX*d, e.clientY*d)))?.id;
+  if (moved > 8 || !S || !shapes) return;
+  const geo = unproject(e.clientX, e.clientY);
+  if (!geo) return;
+  if (placing) {
+    const p = placing;
+    act(p.action, {cell: p.cell, kind: p.kind, lon: geo[0], lat: geo[1]}, p.action === 'build' ? `${NAMES[p.kind]} ساخته شد` : 'پرتاب شد')
+      .then(ok => { if (ok) { placing = null; hud(true); } });
+    return;
+  }
+  const d = devicePixelRatio || 1, front = S.cells.filter(c => at(c.lon, c.lat)[2] > 0);
+  let best = front.find(c => shapes[c.id].some(r => path(r) && g.isPointInPath(e.clientX*d, e.clientY*d)))?.id;
   if (best === undefined) {  // کشورهای خیلی کوچک: نزدیک‌ترین مرکز
     let dist = 18;
-    front.forEach(c => { const [x, y] = screen(at(c)), h = Math.hypot(x - e.clientX, y - e.clientY); if (h < dist) { dist = h; best = c.id; } });
+    front.forEach(c => { const [x, y] = screen(at(c.lon, c.lat)), h = Math.hypot(x - e.clientX, y - e.clientY); if (h < dist) { dist = h; best = c.id; } });
   }
-  if (best !== undefined) select(best); else draw();
+  if (best !== undefined && !S.over) select(best);
 };
-cv.onwheel = e => { zoom = clampZoom(zoom - e.deltaY*.001); draw(); };
-onresize = draw;
+cv.onwheel = e => { lastTouch = performance.now(); zoom = clampZoom(zoom * (1 - e.deltaY*.001)); };
 
-nav(); draw();
-fetch('/map').then(r => r.json()).then(m => { shapes = m; draw(); }).catch(() => toast('نقشه بارگذاری نشد'));
-call('view');
+nav(); hud(true); requestAnimationFrame(animate);
+fetch('/map').then(r => r.json()).then(m => shapes = m).catch(() => pop('نقشه بارگذاری نشد', true));
 let polled = 0;
-setInterval(() => {  // هنگام عملیات هر ۲ ثانیه، وگرنه هر ۵ ثانیه
-  const every = S?.battles.length || S?.marches.length ? 2000 : 5000;
-  if (document.hidden || pointers.size || performance.now() - polled < every) return;
+setInterval(() => {
+  clock();
+  const every = S?.battles.length || S?.marches.length ? 2000 : 4000;
+  if (!mode || document.hidden || pointers.size || performance.now() - polled < every) return;
   polled = performance.now(); call('view');
 }, 500);
 </script>
