@@ -1,14 +1,16 @@
 """قوانین بازی «مرز». بدون وابستگی خارجی."""
 from world import NEAR, TILES, vec
 
-VERSION = 3
+VERSION = 4
 FACTORY_COST = (40, 40)     # غذا، آهن
 BOMB_COST = (150, 150)
 BOMB_FACTORIES = 3
 HOUR = 3600
-SHIELD = 48 * HOUR
-TRAVEL = HOUR               # زمان رسیدن ارتش
-PEACE_COOLDOWN = HOUR       # بعد از لغو صلح
+# سرعت بازی (ثانیه)
+TICK = 60                   # هر چند ثانیه سرباز و منابع تولید شود
+SHIELD = 10 * 60
+TRAVEL = 90                 # زمان رسیدن ارتش
+PEACE_COOLDOWN = 120        # بعد از لغو صلح
 NEUTRAL_DEFENSE = 3
 SOLDIERS_PER_LAND = 2       # سرباز خودکار در ساعت، برای هر سرزمین
 ARMY_CAP_PER_LAND = 20      # سقف ارتش
@@ -62,7 +64,7 @@ def join(s, uid, name, now):
 
 def produce(s, uid, now):
     p = player(s, uid)
-    hours = int((now - p["updated"]) // HOUR)
+    hours = int((now - p["updated"]) // TICK)
     if hours <= 0:
         return
     for c in cells_of(s, uid):
@@ -70,7 +72,7 @@ def produce(s, uid, now):
     lands = len(cells_of(s, uid))
     grown = min(p["soldiers"] + SOLDIERS_PER_LAND * lands * hours, ARMY_CAP_PER_LAND * lands)
     p["soldiers"] = max(p["soldiers"], grown)
-    p["updated"] += hours * HOUR
+    p["updated"] += hours * TICK
 
 
 def attack(s, uid, cell, n, now):
