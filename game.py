@@ -24,10 +24,10 @@ FACTORY_GOODS = 10
 LOCAL_DEMAND, CITY_DEMAND, ALLY_DEMAND = 3, 6, 5
 HOME_PRICE, EXPORT_PRICE = 12, 18
 SLOTS = 6                   # حداکثر زیرساخت در هر سرزمین
-SPACING = 0.6               # حداقل فاصله دو ساختمان (درجه)
+SPACING = 1.4               # حداقل فاصله دو ساختمان (درجه)
 BUILDINGS = {"barracks": 1500, "factory": 2000, "city": 3000, "treasury": 6000, "port": 4000, "defense": 5000,
              "airbase": 8000, "silo": 12000}
-MONEY_CAP, TREASURY_CAP, TREASURY_BONUS = 25000, 25000, 0.10    # سقف پول؛ هر خزانه سقف و درآمد را بالا می‌برد
+MONEY_CAP, TREASURY_CAP, TREASURY_BONUS = 10000, 15000, 0.10    # سقف پول؛ هر خزانه سقف و درآمد را بالا می‌برد
 INCOME_MULT = {"solo": 1.0, "quick": 1.0, "online": 0.25}      # در مسابقه ۲۴ ساعته پول‌درآوردن سخت‌تر است
 DEFENSE_RANGE = 5.0                                              # شعاع پدافند (درجه)
 SCAR_SOLDIERS, SCAR_MONEY = 100, 500
@@ -43,10 +43,49 @@ DEFENSE_RELOAD = 30
 PRISONERS = 10              # درصد نیروی بازنده که به برنده می‌پیوندد
 BOTS = 12
 BOT_STEP = 2
-TREASURE_EVERY, TREASURE = 90, 5000
+TREASURE_EVERY, TREASURE = 90, 3000
 BOT_NAMES = ["آریا", "البرز", "سهند", "کارون", "دماوند", "زاگرس", "هیرکان", "پارس", "ماد", "خزر", "سپهر", "توران",
              "آتروپات", "کویر", "ارگ", "شاهین", "پلنگ", "سیمرغ", "کاوه", "رستم", "آرش", "نیمروز", "باختر", "خاور",
              "مهر", "تیر", "بهرام", "کیوان", "ناهید", "اختر"]
+
+
+import re as _re
+
+_LONG_BAD = ["کصکش", "کسکش", "کسکیش", "جنده", "گایید", "گائید", "حرامزاده", "حرومزاده", "پفیوز", "دیوث", "کسشر", "کسخل",
+             "بیناموس", "مادرجنده", "کونی", "کیری", "کیرم", "کیرخر", "ریدم", "ریدی", "تخمی", "کوسکش", "کوسنن", "ننهجنده",
+             "ننتو", "مادرتو", "خارکس", "کسمادر", "لاشی", "گوزو", "fuck", "shit", "bitch", "dick", "pussy", "cunt", "asshole",
+             "nigg", "whore", "slut", "bastard", "porn", "sex"]
+_SHORT_BAD = {"کس", "کون", "کیر", "کص", "کوس", "عن", "گه", "سکس", "کصافت", "ننه", "خایه", "تخم", "گاییدن", "fck", "wtf"}
+_FIX = str.maketrans({"ي": "ی", "ك": "ک", "ۀ": "ه", "ة": "ه", "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "@": "a", "$": "s"})
+
+
+def profane(text):
+    """آیا متن فحش یا کلمه زشت دارد؟ (فارسی و انگلیسی؛ با شناسایی نویسه‌های شبیه‌سازی‌شده)"""
+    t = str(text).lower().translate(_FIX)
+    t = _re.sub(r"[\u200c\u200d\u064b-\u065f\u0640]", "", t)
+    words = _re.findall(r"[a-z\u0600-\u06ff]+", t)
+    squeezed = _re.sub(r"[^a-z\u0600-\u06ff]", "", t)
+    squeezed = _re.sub(r"(.)\1{2,}", r"\1", squeezed)
+    return any(w in squeezed for w in _LONG_BAD) or any(w in _SHORT_BAD for w in words)
+
+
+def tehran_midnight(now):
+    """نیمه‌شب بعدی به وقت تهران (UTC+3:30)."""
+    return (int((now + 12600) // 86400) + 1) * 86400 - 12600
+
+
+def schedule_nightly(s, now):
+    """مسابقه ۲۴ ساعته از ۰۰:۰۰ تا ۲۴:۰۰ تهران است؛ پایان آن همان نیمه‌شب است."""
+    s["end"] = s["day"] = tehran_midnight(now)
+    s["next_bot"], s["next_treasure"] = now + BOT_STEP * pace(s), now + 20 * pace(s)
+
+
+def money_text(m):
+    """مقدار پول (میلیون دلار) به شکل خوانا: ۵ میلیارد، ۱٫۵ میلیارد، ۷۵۰ میلیون."""
+    digits = str.maketrans("0123456789.", "۰۱۲۳۴۵۶۷۸۹٫")
+    if m >= 1000:
+        return f"{m / 1000:g}".translate(digits) + " میلیارد"
+    return f"{m:g}".translate(digits) + " میلیون"
 
 
 class GameError(Exception):
@@ -237,6 +276,8 @@ def join(s, uid, name, cell, now):
     name = " ".join(str(name).split())[:20]
     if len(name) < 2:
         raise GameError("برای کشورت یک نام بنویس")
+    if profane(name):
+        raise GameError("این نام مناسب نیست")
     if any(p["name"] == name for i, p in s["players"].items() if i != uid):
         raise GameError("این نام گرفته شده")
     check_cell(cell)
@@ -245,6 +286,8 @@ def join(s, uid, name, cell, now):
     if s["end"] is None:
         s["end"] = now + length(s)
         s["next_bot"], s["next_treasure"] = now + BOT_STEP * pace(s), now + 20 * pace(s)
+    if s["treasure"] and s["treasure"]["cell"] == cell:   # گنج هرگز زیر پای تازه‌وارد نیست
+        spawn_treasure(s, avoid=cell)
     add_player(s, uid, name, cell, now)
     if s["mode"] == "solo" and not any(p["bot"] for p in s["players"].values()):
         add_bots(s, now)
@@ -272,10 +315,12 @@ def produce(s, uid, now):
         now = min(now, s["end"])
     tick = TICK * pace(s)
     ticks = int((now - p["updated"]) // tick)
+    e = economy(s, uid)
+    if p["money"] > e["money_cap"]:           # خزانه نابود شد: پول مازاد از بین می‌رود
+        p["money"] = e["money_cap"]
     if ticks <= 0:
         return
-    e = economy(s, uid)
-    p["money"] = max(p["money"], min(p["money"] + e["income"] * ticks, e["money_cap"]))   # بیش از سقف جمع نمی‌شود
+    p["money"] = min(p["money"] + e["income"] * ticks, e["money_cap"])
     p["soldiers"] = max(p["soldiers"], min(p["soldiers"] + e["growth"] * ticks, e["cap"]))
     p["updated"] += ticks * tick
 
@@ -312,7 +357,7 @@ def build(s, uid, cell, kind, lon, lat, now):
     lon, lat = snap(cell, kind, lon, lat)
     if holder(s, cell, lon, lat) != uid:
         raise GameError("این بخش در دست دشمن است")
-    if any(angle((b["lon"], b["lat"]), (lon, lat)) < SPACING for b in here):
+    if any(angle((b["lon"], b["lat"]), (lon, lat)) < SPACING for b in s["buildings"]):
         raise GameError("خیلی نزدیک ساختمان دیگر است")
     pay(p, BUILDINGS[kind])
     s["buildings"].append({"id": seq(s), "cell": cell, "kind": kind, "lon": round(lon, 2), "lat": round(lat, 2)})
@@ -491,6 +536,8 @@ def say(s, uid, text, channel, now):
     text = " ".join(str(text).split())[:140]
     if not text:
         raise GameError("پیام خالی است")
+    if profane(text):
+        raise GameError("این پیام مناسب نیست")
     if now - p.get("said", 0) < 2:
         raise GameError("کمی صبر کن")
     p["said"] = now
@@ -660,7 +707,7 @@ def fight(s, b, now):
             prize = s["treasure"].get("amount", TREASURE)
             s["players"][uid]["money"] += prize
             s["treasure"] = None
-            tell(s, uid, f"گنج را به دست آوردی: {prize} میلیون دلار.")
+            tell(s, uid, f"گنج را به دست آوردی: {money_text(prize)} دلار.")
     else:
         end_defense(s, b)
         joined = b["a0"] * PRISONERS // 100
@@ -807,9 +854,9 @@ def bots_step(s, now):
         bot_act(s, bots[s["turn"]], now)
 
 
-def spawn_treasure(s):
-    free = [c for c in range(len(TILES)) if str(c) not in s["cells"]] or list(range(len(TILES)))
-    s["treasure"] = {"cell": random.choice(free), "amount": random.randrange(1500, 9001, 500)}
+def spawn_treasure(s, avoid=None):
+    free = [c for c in range(len(TILES)) if str(c) not in s["cells"] and c != avoid] or [c for c in range(len(TILES)) if c != avoid]
+    s["treasure"] = {"cell": random.choice(free), "amount": random.randrange(1000, 5001, 500)}
 
 
 def ranking(s):
@@ -909,7 +956,7 @@ def view(s, uid, now):
         "battles": [{"cell": b["cell"], "a": b["a"], "d": b["d"],
                      "side": "a" if b["from"] == uid else "d" if b["owner"] == uid else None} for b in s["battles"]],
         "events": [{**e, "age": now - e["t"]} for e in s["events"] if now - e["t"] < 8],
-        "treasure": s["treasure"]["cell"] if s["treasure"] else None,
+        "treasure": s["treasure"]["cell"] if s["treasure"] and uid in s["players"] and holds(s, uid) else None,
         "trade": [k.split("|") for k in s["friends"]],
         "players": public,
         "scars": [{k: v for k, v in sc.items()} for sc in s.get("scars", [])],
