@@ -620,10 +620,11 @@ function counterPanel(c, part) {  // بخشی از خاک تو دست دشمن �
 
 function strikeBtn(c, kind, text) {
   const p = c.owner && S.players[c.owner], my = S.my, r = S.rules;
+  const none = !p;  // خاک بی‌صاحب هدف موشک نیست
   return btn('bomb', text, async () => {
     if (p?.friend && !await ask(L(`${p.name} دوست توست. خیانت می‌کنی؟`, `${p.name} is your ally. Betray?`))) return;
     placing = {action: 'strike', kind, cell: c.id, point: [c.lon, c.lat]}; zoomTo(c.id); hud(true);
-  }, '', !my.has.silo || p?.shield || my.money < r.strikes[kind], my.has.silo ? money(r.strikes[kind]) : L('نیاز به سکو', 'Needs silo'));
+  }, '', none || !my.has.silo || p?.shield || my.money < r.strikes[kind], none ? L('فقط خاک بازیکن', 'Players only') : my.has.silo ? money(r.strikes[kind]) : L('نیاز به سکو', 'Needs silo'));
 }
 
 function targetPanel(c) {
@@ -642,7 +643,7 @@ function targetPanel(c) {
       attack('land', L('زمینی', 'Land'), c.near, L('همسایه نیست', 'Not adjacent'), 'attack'),
       attack('sea', L('دریایی', 'Sea'), c.coast && my.has.port, c.coast ? L('نیاز به بندر', 'Needs port') : L('ساحل ندارد', 'No coast'), 'port'),
       attack('air', L('هوایی', 'Air'), my.has.airbase, L('نیاز به پایگاه', 'Needs airbase'), 'plane'),
-      p ? strike('missile', L('موشک', 'Missile')) : null, p ? strike('nuke', L('بمب اتمی', 'Nuke')) : null,
+      strike('missile', L('موشک', 'Missile')), strike('nuke', L('بمب اتمی', 'Nuke')),
       p && !p.friend ? btn('friend', p.offered ? L('قبول دوستی', 'Accept') : p.asked ? L('فرستاده شد', 'Sent') : L('دوستی', 'Ally'), () => act('friend', {other: c.owner}, L('ثبت شد', 'Done')), '', p.asked) : null)];
 }
 
