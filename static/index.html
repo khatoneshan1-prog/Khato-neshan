@@ -130,6 +130,15 @@ const color = id => {  // هر بازیکن رنگ خودش را دارد؛ بع
 const stars = Array.from({length: 90}, () => [Math.random(), Math.random(), Math.random() * 1.2]);
 const paths = Object.fromEntries(Object.entries(ICONS).map(([k, d]) => [k, new Path2D(d)]));
 const since = () => (performance.now() - S.at) / 1000;
+const prog = new Map();
+function smooth(m, target, now) {  // پیشرفت نمایش‌داده‌شده هرگز عقب نمی‌رود و با سرور نرم هماهنگ می‌شود
+  let p = prog.get(m.id);
+  if (!p || Math.abs(target - p.v) > .3) p = {v: target, t: now};
+  const dt = Math.min(.25, (now - p.t)/1000), step = dt/Math.max(.5, m.travel);
+  let v = p.v + step;
+  v += Math.max(-step*.6, Math.min(step*2, target - v));
+  v = Math.min(1, Math.max(0, v)); prog.set(m.id, {v, t: now}); return v;
+}
 
 // ---------- هندسه کره ----------
 const vec = (lon, lat) => [Math.cos(lat*RAD)*Math.sin(lon*RAD), Math.sin(lat*RAD), Math.cos(lat*RAD)*Math.cos(lon*RAD)];
@@ -226,7 +235,7 @@ function renderBase(d, moving) {
     shade.addColorStop(0, 'rgba(255,255,255,.07)'); shade.addColorStop(1, 'rgba(3,8,18,.45)');
     g.fillStyle = shade; g.beginPath(); g.arc(cx, cy, Math.min(R, W + H), 0, 7); g.fill();
     if (S && !RP) drawScars();
-    if (S && !moving && !RP) { drawBuildings(S.buildings); drawLabels(); }  // هنگام چرخاندن حذف می‌شوند تا روان بماند
+    if (S && !moving && !RP) drawBuildings(S.buildings);  // هنگام چرخاندن حذف می‌شوند تا روان بماند
   }
   g = screenCtx;
 }
@@ -253,6 +262,7 @@ function draw() {
   drawBattles(now);
   drawPlacing(now);
   drawEffects(now);
+  if (!moving) drawLabels();   // نام‌ها و تعداد مدافع روی مرزها و همه‌چیز دیده می‌شوند
 }
 
 // آیا چیزی در حال حرکت است؟
@@ -269,6 +279,17 @@ function indexEdges() {
     map.get(key).ids.push(id);
   })));
   edges = [...map.values()];
+  // لبه‌ای که فقط یک کشور دارد ولی آن‌سویش کشور دیگری است (داده ناهمگون) هم مرز مشترک حساب می‌شود
+  const box = shapes.map(rings => rings.map(r => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; r.forEach(([x, y]) => { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); }); return [a, b, c, d]; }));
+  const inside = (x, y, r) => { let hit = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [x1, y1] = r[i], [x2, y2] = r[j]; if ((y1 > y) !== (y2 > y) && x < (x2 - x1)*(y - y1)/(y2 - y1) + x1) hit = !hit; } return hit; };
+  const who = (x, y, skip) => { for (let id = 0; id < shapes.length; id++) { if (id === skip) continue; for (let k = 0; k < shapes[id].length; k++) { const q = box[id][k]; if (x >= q[0] && x <= q[2] && y >= q[1] && y <= q[3] && inside(x, y, shapes[id][k])) return id; } } return null; };
+  edges.forEach(e => {
+    if (e.ids.length !== 1) return;
+    const mx = (e.a[0] + e.b[0])/2, my = (e.a[1] + e.b[1])/2, dx = e.b[0] - e.a[0], dy = e.b[1] - e.a[1], n = Math.hypot(dx, dy) || 1, nx = -dy/n*.25, ny = dx/n*.25;
+    const other = who(mx + nx, my + ny, e.ids[0]) ?? who(mx - nx, my - ny, e.ids[0]);
+    if (other !== null) e.ids.push(other);
+    e.mid = [mx, my];
+  });
 }
 
 function drawScars() {  // مناطق سوخته: خاکستر تیره با اخگر
@@ -283,12 +304,20 @@ function drawScars() {  // مناطق سوخته: خاکستر تیره با ا�
   });
 }
 
+function partHides(ids, a, b) {  // مرز بین خاک خودت و بخش تازه‌فتح‌شده برداشته می‌شود تا یک تکه دیده شود
+  if (!S.parts?.length || ids.length < 2) return false;
+  const mx = (a[0] + b[0])/2, my = (a[1] + b[1])/2, k = Math.cos(my*RAD);
+  return S.parts.some(pt => ids.includes(pt.cell) && ids.some(o => o !== pt.cell && ownerOf(o) === pt.uid)
+    && pt.pts.slice(0, Math.floor(pt.k) + 2).some(p => Math.hypot((p[0] - mx)*k, p[1] - my) < pt.r*1.6));
+}
+
 function drawBorders() {  // فقط بین دو مالک متفاوت (یا ساحل) خط کشیده می‌شود
   [false, true].forEach(mineOnly => {
     g.beginPath();
     edges.forEach(({a, b, ids}) => {
       const owners = ids.map(i => ownerOf(i));
       if (!owners.some(o => o) || (ids.length > 1 && owners.every(o => o === owners[0]))) return;
+      if (partHides(ids, a, b)) return;
       if (owners.includes(S.me) !== mineOnly) return;
       const p = at(a[0], a[1]), q = at(b[0], b[1]);
       if (p[2] < 0 || q[2] < 0) return;
@@ -414,23 +443,35 @@ function fire(x, y, now, k = 1) {  // شعله پرتاب
 }
 function addGhost(m) {
   if (m.kind !== 'air' || ghosts.has(m.id)) return;
-  ghosts.set(m.id, {a: m.route[m.route.length - 2], b: m.route[m.route.length - 1], t0: performance.now(), col: m.mine ? '#f4e6bd' : '#ff7a7f'});
+  ghosts.set(m.id, {b: m.route[m.route.length - 1], u: airDir(m.route), seed: m.id, t0: performance.now(), col: m.mine ? '#f4e6bd' : '#ff7a7f'});
 }
-function drawGhosts(now) {  // هواپیما بعد از رسیدن به هدف بمب می‌ریزد، از رویشان رد می‌شود و محو می‌شود
-  const SPAN = 3600, REACH = 7;
+const AIR_R = 2;  // شعاع دایره بمباران (همان دایره‌ای که هنگام هدف‌گیری دیده می‌شود)
+function airDir(route) {
+  const a = route[route.length - 2], b = route[route.length - 1], dl = b[0] - a[0], dt = b[1] - a[1], n = Math.hypot(dl, dt) || 1;
+  return [dl/n, dt/n];
+}
+function drawGhosts(now) {  // هواپیما از روی دایره عبور می‌کند، بمب‌ها فقط داخل دایره می‌ریزند و هواپیما از مرز دایره بیرون که رفت محو می‌شود
+  const SPAN = 3200;
   ghosts.forEach((gh, id) => {
     const k = (now - gh.t0)/SPAN; if (k >= 1) { ghosts.delete(id); return; }
-    const dl = gh.b[0] - gh.a[0], dt = gh.b[1] - gh.a[1], n = Math.hypot(dl, dt) || 1, ux = dl/n, uy = dt/n;
-    [.5, 1.4, 2.3, 3.2, 4.1].forEach(dist => {
-      const kk = (now - (gh.t0 + dist/REACH*SPAN))/800; if (kk < 0 || kk > 1) return;
-      const t = at(gh.b[0] + ux*dist, gh.b[1] + uy*dist); if (t[2] < .05) return;
+    const [ux, uy] = gh.u, pos = -1 + 2.7*k;            // مکان هواپیما روی محور، بر حسب شعاع دایره
+    const c = at(gh.b[0], gh.b[1]);
+    if (c[2] > .05) { const pts = cap(gh.b[0], gh.b[1], AIR_R); g.beginPath(); trace(pts); g.setLineDash([5, 5]); g.lineDashOffset = -now/70;
+      g.strokeStyle = 'rgba(255,170,110,' + (.55*(1 - k)) + ')'; g.lineWidth = 1.6; g.stroke(); g.setLineDash([]); }
+    for (let i = 0; i < 9; i++) {                        // نقطه‌های سقوط، پراکنده در داخل دایره
+      const ang = noise(i, gh.seed)*6.283, rad = Math.sqrt(noise(i + 20, gh.seed))*AIR_R*.88;
+      const ox = Math.cos(ang)*rad, oy = Math.sin(ang)*rad, along = (ox*ux + oy*uy)/AIR_R;
+      if (pos < along) continue;                          // هنوز هواپیما به اینجا نرسیده
+      const kk = (pos - along)/.55; if (kk > 1) continue;
+      const t = at(gh.b[0] + ox, gh.b[1] + oy); if (t[2] < .05) continue;
       const [bx, by] = screen(t);
-      dot(bx, by, 3 + kk*9, '#fff1c4', (1 - kk)*.8); ring(bx, by, 4 + kk*16, '#ffb35c', 1 - kk, 2); dot(bx, by, 4, '#2a2220', .55);
-    });
-    const p = at(gh.b[0] + ux*REACH*k, gh.b[1] + uy*REACH*k), q = at(gh.b[0] + ux*REACH*(k + .02), gh.b[1] + uy*REACH*(k + .02));
+      dot(bx, by, 3 + kk*9, '#fff1c4', (1 - kk)*.8); ring(bx, by, 4 + kk*16, '#ffb35c', 1 - kk, 2); dot(bx, by, 4, '#2a2220', .55*(1 - kk*.5));
+    }
+    const P0 = [gh.b[0] + ux*AIR_R*pos, gh.b[1] + uy*AIR_R*pos], Q0 = [gh.b[0] + ux*AIR_R*(pos + .05), gh.b[1] + uy*AIR_R*(pos + .05)];
+    const p = at(...P0), q = at(...Q0);
     if (p[2] < .05) return;
     const [x, y] = screen(p), [x2, y2] = screen(q);
-    g.globalAlpha = k > .55 ? Math.max(0, (1 - k)/.45) : 1;
+    g.globalAlpha = pos > 1 ? Math.max(0, 1 - (pos - 1)/1.2) : 1;   // بعد از خروج از دایره محو می‌شود
     g.save(); g.translate(x, y); g.rotate(Math.atan2(y2 - y, x2 - x) + Math.PI/2); glyph('plane', 0, 0, 18, gh.col); g.restore(); g.globalAlpha = 1;
   });
 }
@@ -439,10 +480,11 @@ function drawMarches(now) {
   // فقط عملیات خودت و حمله‌های به سمت خودت (و بمب اتمی) دیده می‌شود
   S.marches.filter(m => m.mine || m.enemy || m.kind === 'nuke').forEach(m => {
     const rocket = m.kind === 'missile' || m.kind === 'nuke';
-    const R = m.kind === 'sea' && m.route.length > 3 ? m.route.slice(1, -1) : m.route;   // ناو فقط روی آب حرکت می‌کند
+    const R = m.kind === 'sea' && m.route.length > 3 ? m.route.slice(1, -1)   // ناو فقط روی آب حرکت می‌کند
+      : m.kind === 'air' ? (() => { const [ux, uy] = airDir(m.route), b = m.route[m.route.length - 1]; return [...m.route.slice(0, -1), [b[0] - ux*AIR_R, b[1] - uy*AIR_R]]; })() : m.route;
     const height = rocket ? 0.3 : m.kind === 'air' ? 0.16 : 0;
     const col = m.kind === 'nuke' ? '#f09a54' : m.mine ? '#f4e6bd' : m.enemy ? '#ff7a7f' : '#b9c4d8';
-    const done = Math.min(1, Math.max(0, 1 - (m.left - since())/m.travel));
+    const done = smooth(m, Math.min(1, Math.max(0, 1 - (m.left - since())/m.travel)), now);
     g.strokeStyle = col; g.globalAlpha = m.mine || m.enemy ? .75 : .45; g.lineWidth = 1.300;
     g.setLineDash(rocket ? [] : [3, 5]); g.lineDashOffset = -now/80;
     g.beginPath();
@@ -481,7 +523,16 @@ function drawMarches(now) {
       if (ghosts.has(m.id)) return;
       g.save(); g.translate(x, y); g.rotate(Math.atan2(dy, dx) + Math.PI/2); glyph('plane', 0, 0, 18, col); g.restore();
     } else if (m.kind === 'sea') {  // ناو
-      for (let i = 1; i < 4; i++) dot(x - dx/len*(8 + i*4), y - dy/len*(8 + i*4), 2.500 - i*.4, '#cfe6f5', .6 - i*.14);
+      const ux = dx/len, uy = dy/len, nx = -uy, ny = ux;
+      g.save(); g.lineCap = 'round'; g.lineWidth = 1.3;
+      [-1, 1].forEach(sd => {   // دو موج V شکل پشت ناو
+        const gr = g.createLinearGradient(x - ux*8, y - uy*8, x - ux*38, y - uy*38);
+        gr.addColorStop(0, 'rgba(225,243,255,.7)'); gr.addColorStop(1, 'rgba(225,243,255,0)');
+        g.strokeStyle = gr; g.beginPath(); g.moveTo(x - ux*8 + nx*sd*3, y - uy*8 + ny*sd*3);
+        g.quadraticCurveTo(x - ux*22 + nx*sd*8, y - uy*22 + ny*sd*8, x - ux*38 + nx*sd*14, y - uy*38 + ny*sd*14); g.stroke();
+      });
+      g.restore();
+      for (let i = 0; i < 6; i++) { const t = (now/700 + i/6) % 1; dot(x - ux*(9 + t*30) + nx*Math.sin(i*2.7 + now/260)*2.2*(.4 + t), y - uy*(9 + t*30) + ny*Math.sin(i*2.7 + now/260)*2.2*(.4 + t), 2.4*(1 - t) + .4, '#eaf7ff', .65*(1 - t)); }
       g.save(); g.translate(x, y); g.rotate(Math.atan2(dy, dx)); g.fillStyle = col; g.strokeStyle = '#0b101b';
       g.beginPath(); g.moveTo(11, 0); g.lineTo(4, 4.500); g.lineTo(-9, 4.500); g.lineTo(-9, -4.500); g.lineTo(4, -4.500); g.closePath(); g.fill(); g.stroke();
       g.fillStyle = '#26324a'; g.fillRect(-5, -2, 7, 4); g.restore();
@@ -626,8 +677,11 @@ const MODES = {solo: ['تمرین با ربات‌ها (۱۵ دقیقه)', 'Prac
   online: ['مسابقه جایزه‌دار (۲۴ ساعت)', 'Prize match (24h)']};
 const modeName = m => L(...MODES[m]);
 let prize = {usd: 1, toman: null};
-const prizeText = () => L(`جایزه نفر اول: ${fa(prize.usd)} دلار`, `First prize: $${prize.usd}`) +
-  (prize.toman ? L(` (حدود ${fa(prize.toman)} تومان)`, ` (about ${fa(prize.toman)} toman)`) : '');
+const prizeText = () => {
+  const pl = prize.places || [{usd: prize.usd, toman: prize.toman}], names = [['اول', 'First'], ['دوم', 'Second'], ['سوم', 'Third']];
+  return pl.map((x, i) => !x.usd ? '' : L(`جایزه نفر ${names[i][0]}: ${fa(x.usd)} دلار`, `${names[i][1]} prize: $${x.usd}`) +
+    (x.toman ? L(` (حدود ${fa(x.toman)} تومان)`, ` (about ${fa(x.toman)} toman)`) : '')).filter(Boolean).join(L(' · ', ' · '));
+};
 async function profile(action = 'view', extra = {}) {
   try {
     const r = await fetch('/profile', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({initData: tg?.initData || '', lang, action, ...extra})});
@@ -688,12 +742,19 @@ function invite() {
   const text = L('بیا خط‌ونشان بازی کنیم!', "Let's play Khat-o-Neshan!"), url = `https://t.me/share/url?url=${encodeURIComponent(P.link)}&text=${encodeURIComponent(text)}`;
   tg?.openTelegramLink ? tg.openTelegramLink(url) : window.open(url, '_blank');
 }
+let nickDraft = null;
+function nameRow() {  // تغییر نام کشور (نباید تکراری یا زشت باشد)
+  const input = el('input', {type: 'text', maxLength: 20, value: nickDraft ?? P.nick ?? '', placeholder: L('نام کشور در بازی', 'Country name'), style: 'margin:0;flex:1', oninput: e => nickDraft = e.target.value});
+  return el('div', {style: 'display:flex;gap:8px;align-items:center;margin:6px 0'}, input,
+    el('button', {className: 'gold', textContent: L('ذخیره', 'Save'), style: 'padding:10px 14px', onclick: async () => { if (await profile('rename', {item: nickDraft ?? ''})) { nickDraft = null; pop(L('نام ذخیره شد', 'Name saved')); } }}));
+}
 function leaguePanel() {
   if (!P) return [hint(L('در حال بارگذاری…', 'Loading…'))];
   const name = L(...LEAGUE[P.league]);
   return [title(L(`لیگ ${name}`, `${name} league`), L(`${fa(P.points)} امتیاز`, `${fa(P.points)} points`) + (P.rank ? L(` · رتبه ${fa(P.rank)}`, ` · rank ${fa(P.rank)}`) : '')),
     P.next ? el('div', {className: 'meter'}, el('div', {style: `width:${Math.min(100, P.points / P.next * 100)}%;background:#d9ad63`})) : null,
     hint(P.next ? L(`${fa(P.next - P.points)} امتیاز تا لیگ بعدی`, `${fa(P.next - P.points)} points to the next league`) : L('بالاترین لیگ!', 'Top league!')),
+    nameRow(),
     wide(L(`دعوت دوست: ${fa(P.ref_gems)} جم برای هر نفر`, `Invite a friend: ${P.ref_gems} gems each`), invite, 'gold'),
     hint(L(`دعوت موفق: ${fa(P.refs)} · ورود پیاپی: ${fa(P.streak)} روز (هر ۷ روز ۳ جم بیشتر)`, `Invites: ${fa(P.refs)} · login streak: ${fa(P.streak)} days (+3 gems every 7)`)),
     hint(L('برترین‌ها', 'Top players')),
@@ -732,11 +793,13 @@ function joinPanel() {
   const none = S.cells.every(x => x.owner);
   if (none) return [title(L('جای خالی نیست', 'No room left'), ''), hint(L('همه سرزمین‌ها گرفته شده‌اند.', 'All territories are taken.')),
     mode === 'solo' ? wide(L('تمرین تازه', 'New practice'), () => act('restart')) : null, wide(L('بازگشت', 'Back'), menu, '')];
-  const input = el('input', {type: 'text', maxLength: 20, placeholder: L('نام کشورت', 'Country name'), value: countryName, oninput: e => countryName = e.target.value});
+  const nick = P?.nick;   // نام بازی فقط یک‌بار پرسیده می‌شود؛ تغییرش از پروفایل است
+  const input = nick ? el('div', {className: 'item'}, el('span', {textContent: L('نام کشور', 'Country name')}), el('b', {textContent: nick}))
+    : el('input', {type: 'text', maxLength: 20, placeholder: L('نام کشورت (یک‌بار انتخاب می‌شود)', 'Country name (chosen once)'), value: countryName, oninput: e => countryName = e.target.value});
   return [title(modeName(mode), L('کشورت را بساز', 'Create your country')), input,
     mode === 'online' ? hint(prizeText() + L(' · ورود وسط بازی آزاد است.', ' · you can join mid-match.')) : null,
     hint(!c ? L('کره را بچرخان و یک سرزمین آزاد را لمس کن.', 'Spin the globe and tap a free territory.') : !free ? L('این سرزمین گرفته شده است.', 'This territory is taken.') : c.coast ? L('سرزمین آزاد و ساحلی (امکان بندر)', 'Free coastal territory (port allowed)') : L('سرزمین آزاد و بدون ساحل', 'Free inland territory')),
-    wide(L('شروع از این سرزمین', 'Start here'), () => act('join', {name: countryName, cell: sel}, L('کشورت ساخته شد', 'Your country is ready')), 'gold', !free),
+    wide(L('شروع از این سرزمین', 'Start here'), () => act('join', {name: nick || countryName, cell: sel}, L('کشورت ساخته شد', 'Your country is ready')), 'gold', !free),
     wide(L('بازگشت', 'Back'), menu, '')];
 }
 
@@ -946,7 +1009,7 @@ async function call(action, extra = {}) {  // هر کاری که کمی طول �
   try { return await callNow(action, extra); } finally { if (track && --pending === 0) $('load').className = ''; }
 }
 async function callNow(action, extra = {}) {
-  const mine = ++latest, forMode = mode;
+  const mine = ++latest, forMode = mode, t0 = performance.now();
   if (!forMode) return false;
   try {
     const r = await fetch('/api', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -962,14 +1025,15 @@ async function callNow(action, extra = {}) {
     absorb(d);
     clearTimeout(nextPoll);   // درست لحظه رسیدن نیروها دوباره از سرور می‌پرسیم
     if (d.marches?.length) nextPoll = setTimeout(() => call('view'), Math.max(250, Math.min(...d.marches.map(m => m.left)) * 1000 + 200));
-    S = d; S.at = performance.now();
+    S = d; S.at = (t0 + performance.now())/2;   // نیمه زمان رفت‌وبرگشت: تأخیر شبکه جهش ایجاد نکند
+    if (prog.size > 60) prog.clear();
     if (P && d.gems !== undefined) P.gems = d.gems;
     (S?.marches || []).forEach(m => { if (m.kind === 'air' && !d.marches.some(x => x.id === m.id)) addGhost(m); });
     dataKey = JSON.stringify([d.me, d.mode, d.cells.map(c => c.owner), d.buildings.map(b => [b.id, b.owner]),
       Object.entries(d.players).map(([i, p]) => [i, p.name, p.ci]), d.skins, (d.scars || []).map(x => x.id).join(), sel !== null && d.cells[sel].guard]);
     if (!S.my) placing = null;
     if (!focused) { const home = S.cells.find(c => c.owner === S.me); if (home) { rot = home.lon; tilt = home.lat; focused = true; } }
-    if (action === 'join') { document.activeElement?.blur(); sel = null; }
+    if (action === 'join') { document.activeElement?.blur(); sel = null; if (P && !P.nick) profile(); }
     hud(action !== 'view'); return true;
   } catch (err) { console.error(err); pop(L('ارتباط برقرار نشد', 'Connection failed'), true); return false; }
 }
