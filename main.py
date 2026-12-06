@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 
 import asyncpg
-from aiogram import Bot, Dispatcher
+from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (BotCommand, BotCommandScopeChat, BufferedInputFile, InlineKeyboardButton,
                            InlineKeyboardMarkup, MenuButtonCommands, MenuButtonWebApp, Message, WebAppInfo)
@@ -31,62 +31,123 @@ online = None          # مسابقه ۲۴ ساعته جایزه‌دار
 quick = None           # مسابقه سریع ۱۰ دقیقه‌ای
 solo = {}              # تمرین با ربات: uid -> (state, آخرین استفاده)
 meta = {"users": {}, "banned": [], "waiting": [], "backup_day": "", "winners": [], "rate": None, "force": []}
+ADMIN_URL = os.environ["WEBAPP_URL"].rstrip("/") + "/admin"
 PRIZE_USD = 1
 RATE_URL = os.getenv("RATE_URL", "https://alanchand.com/")
 saved = {}             # آخرین نسخه ذخیره‌شده هر کلید
-KB = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="ورود به میدان نبرد", web_app=WebAppInfo(url=URL))]])
-
+LINE = "━━━━━━━━━━━━━━"
 WELCOME = (
-    "<b>خط‌ونشان</b>\n"
-    "<i>نبرد قلمرو روی کره زمین</i>\n\n"
-    "کشورت را انتخاب کن، زیرساخت بساز، متحد پیدا کن و بیشترین خاک را بگیر."
+    "<b>خط‌ونشان</b>  ◆  نبرد قلمرو روی کره زمین\n" + LINE + "\n\n"
+    "◆ کشورت را روی نقشه واقعی جهان بگیر و زیرساخت بساز\n"
+    "◆ با ربات‌ها تمرین کن یا در مسابقه آنلاین رقابت کن\n"
+    "◆ مسابقه ۲۴ ساعته: <b>جایزه ۱ دلار</b> برای نفر اول\n"
+    "◆ هر روز وارد شو و جم رایگان بگیر\n\n"
+    "<i>برای شروع، دکمه پایین را بزن.</i>"
 )
 HELP = (
-    "<b>راهنمای بازی</b>\n\n"
-    "<b>حالت‌ها</b>  تمرین با ربات (۱۵ دقیقه)، مسابقه سریع آنلاین (۱۰ دقیقه) و مسابقه ۲۴ ساعته با جایزه ۱ دلار برای نفر اول.\n"
-    "<b>زیرساخت</b>  نوع را انتخاب کن و محلش را روی خاک خودت لمس کن. پخششان کن.\n"
-    "<b>سربازخانه</b>  رشد ارتش و دفاع آن سرزمین را بیشتر می‌کند.\n"
-    "<b>حمله</b>  زمینی از مرز، دریایی با بندر، هوایی با پایگاه.\n"
-    "<b>دوستی</b>  صادرات را باز می‌کند، ولی خیانت همیشه ممکن است.\n"
-    "<b>برنده</b>  کسی که در پایان بیشترین درصد خاک را دارد."
+    "<b>راهنمای خط‌ونشان</b>\n" + LINE + "\n\n"
+    "<b>حالت‌های بازی</b>\n"
+    "◆ تمرین با ربات: ۱۵ دقیقه، هر وقت خواستی\n"
+    "◆ مسابقه سریع آنلاین: ۱۰ دقیقه، بدون جایزه\n"
+    "◆ مسابقه ۲۴ ساعته: جایزه ۱ دلار برای نفر اول، ورود وسط بازی آزاد\n\n"
+    "<b>پایه‌های بازی</b>\n"
+    "◆ زیرساخت: نوعش را انتخاب کن و جایش را روی خاک خودت لمس کن\n"
+    "◆ حمله: زمینی از مرز، دریایی با بندر، هوایی با پایگاه\n"
+    "◆ موشک و بمب اتمی: سکوی موشک می‌خواهد و جای سوخته می‌ماند\n"
+    "◆ دوستی: صادرات را باز می‌کند، ولی خیانت همیشه ممکن است\n"
+    "◆ برنده: بیشترین درصد خاک در پایان\n\n"
+    "<b>جم و لیگ</b>\n"
+    "◆ ورود روزانه و دعوت دوست جم می‌دهد\n"
+    "◆ با جم، طرح و رنگ ویژه برای کشورت می‌خری و سپر فعال می‌کنی\n"
+    "◆ نتیجه هر مسابقه امتیاز لیگ می‌دهد\n\n"
+    "/profile حساب من   ·   /invite دعوت دوست"
 )
+WELCOME_EN = ("<b>Khat-o-Neshan</b>  ◆  Territory war on planet Earth\n" + LINE + "\n\n"
+              "◆ Claim a country on a real world map and build\n"
+              "◆ Practise against bots or compete online\n"
+              "◆ 24h match: <b>$1 prize</b> for first place\n"
+              "◆ Log in daily for free gems\n\n<i>Tap the button below to start.</i>")
+HELP_EN = ("<b>How to play</b>\n" + LINE + "\n\n"
+           "<b>Modes</b>\n◆ Practice vs bots: 15 min, anytime\n◆ Quick online: 10 min, no prize\n"
+           "◆ 24h match: $1 prize for first place, join anytime\n\n"
+           "<b>Basics</b>\n◆ Building: pick a type, place it on your land\n◆ Attack by land, sea (port) or air (airbase)\n"
+           "◆ Missiles and nukes scorch the ground\n◆ Alliances open exports, betrayal is always possible\n"
+           "◆ Winner: most land at the end\n\n"
+           "<b>Gems and leagues</b>\n◆ Daily login and invites earn gems\n◆ Spend them on patterns, colours and shields\n"
+           "◆ Every match earns league points\n\n/profile my account   ·   /invite invite a friend")
 
 
-WELCOME_EN = ("<b>Khat-o-Neshan</b>\n<i>Territory war on planet Earth</i>\n\n"
-              "Pick your country, build, find allies and hold the most land.")
-HELP_EN = ("<b>How to play</b>\n\n"
-           "<b>Modes</b>  Practice vs bots (15 min), quick online (10 min), and a 24h online match with a $1 prize for first place.\n"
-           "<b>Building</b>  Choose a type, place the circle on your land and confirm.\n"
-           "<b>Attack</b>  By land across a border, by sea with a port, by air with an airbase.\n"
-           "<b>Conquest</b>  Land changes hands gradually; a stalled attack leaves a new border.\n"
-           "<b>Alliance</b>  Opens exports, but betrayal is always possible.")
+def keyboard(lang, admin=False):
+    en = lang == "en"
+    rows = [[InlineKeyboardButton(text="Enter the battlefield" if en else "ورود به میدان نبرد", web_app=WebAppInfo(url=URL))],
+            [InlineKeyboardButton(text="Shop and league" if en else "فروشگاه و لیگ", web_app=WebAppInfo(url=URL)),
+             InlineKeyboardButton(text="Guide" if en else "راهنما", callback_data="help")]]
+    if admin:
+        rows.append([InlineKeyboardButton(text="پنل مدیریت", web_app=WebAppInfo(url=ADMIN_URL))])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@dp.callback_query(F.data == "help")
+async def help_button(c):
+    lang = lang_of(c.from_user.id)
+    await c.message.answer(HELP_EN if lang == "en" else HELP, reply_markup=keyboard(lang), parse_mode="HTML")
+    await c.answer()
 
 
 def lang_of(uid):
     return meta["users"].get(str(uid), {}).get("lang")
 
 
-def keyboard(lang):
-    if lang != "en":
-        return KB
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Enter the battlefield", web_app=WebAppInfo(url=URL))]])
-
-
 @dp.message(CommandStart())
-async def start(m: Message):
+async def start(m: Message, command: CommandObject):
     if str(m.from_user.id) in meta["banned"]:
         return
     now = int(time.time())
-    meta["users"].setdefault(str(m.from_user.id), {"first": now, "last": now, "name": m.from_user.first_name})
+    uid = str(m.from_user.id)
+    new = uid not in meta["users"]
+    meta["users"].setdefault(uid, {"first": now, "last": now, "name": m.from_user.first_name})
+    code = (command.args or "")
+    if new and code.startswith("ref_") and code[4:] != uid and code[4:] in meta["users"]:
+        meta["users"][uid]["ref_by"] = code[4:]   # پاداش وقتی پرداخت می‌شود که دوست واقعاً وارد بازی شود
     lang = lang_of(m.from_user.id)  # قبل از انتخاب زبان، هر دو متن
     body = WELCOME_EN if lang == "en" else WELCOME if lang == "fa" else f"{WELCOME}\n\n{WELCOME_EN}"
-    await m.answer(body, reply_markup=keyboard(lang), parse_mode="HTML")
+    await m.answer(body, reply_markup=keyboard(lang, m.from_user.id == ADMIN), parse_mode="HTML")
 
 
 @dp.message(Command("help"))
 async def help_(m: Message):
     lang = lang_of(m.from_user.id)
     await m.answer(HELP_EN if lang == "en" else HELP, reply_markup=keyboard(lang), parse_mode="HTML")
+
+
+@dp.message(Command("profile"))
+async def profile_card(m: Message):
+    uid = str(m.from_user.id)
+    info = meta["users"].get(uid)
+    if not info or uid in meta["banned"]:
+        return await m.answer("اول /start را بزن.")
+    en, points = lang_of(uid) == "en", info.get("points", 0)
+    league = (["Bronze", "Silver", "Gold", "Diamond", "Legend"] if en else ["برنز", "نقره", "طلا", "الماس", "افسانه"])[league_of(points)]
+    need = next((n for n in LEAGUES if n > points), None)
+    rows = ([f"<b>Your account</b>\n{LINE}", f"◆ Gems: <b>{info.get('gems', 0)}</b>", f"◆ League: <b>{league}</b> · {points} points",
+             f"◆ Wins: {info.get('wins', 0)} · Login streak: {info.get('streak', 0)} days", f"◆ Invites: {info.get('refs', 0)}"] if en else
+            [f"<b>حساب من</b>\n{LINE}", f"◆ جم: <b>{info.get('gems', 0)}</b>", f"◆ لیگ: <b>{league}</b> · {points} امتیاز",
+             f"◆ برد: {info.get('wins', 0)} · ورود پیاپی: {info.get('streak', 0)} روز", f"◆ دعوت موفق: {info.get('refs', 0)}"])
+    if need:
+        rows.append(f"◆ {need - points} points to the next league" if en else f"◆ {need - points} امتیاز تا لیگ بعدی")
+    await m.answer("\n".join(rows), reply_markup=keyboard(lang_of(uid)), parse_mode="HTML")
+
+
+@dp.message(Command("invite"))
+async def invite_card(m: Message):
+    username = (await bot.me()).username
+    link = f"https://t.me/{username}?start=ref_{m.from_user.id}"
+    en = lang_of(m.from_user.id) == "en"
+    share = f"https://t.me/share/url?url={link}&text=" + ("Let's play Khat-o-Neshan!" if en else "بیا خط‌ونشان بازی کنیم!")
+    text = (f"<b>Invite friends</b>\n{LINE}\nYou and your friend get gems once they join a match ({REF_GEMS} for you).\n\n{link}" if en else
+            f"<b>دعوت دوست</b>\n{LINE}\nوقتی دوستت وارد یک مسابقه شود، تو {REF_GEMS} جم و او {REF_FRIEND_GEMS} جم می‌گیرد.\n\n{link}")
+    await m.answer(text, parse_mode="HTML", disable_web_page_preview=True,
+                   reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Share" if en else "ارسال برای دوستان", url=share)]]))
 
 
 @dp.message(Command("myid"))
@@ -122,10 +183,38 @@ async def missing_channels(uid):
     return gaps
 
 
+async def force_add(target, link=None):
+    """چت را به فهرست عضویت اجباری اضافه می‌کند. خروجی: (موفق؟، پیام)."""
+    target = int(target) if str(target).lstrip("-").isdigit() else str(target)
+    try:
+        chat = await bot.get_chat(target)
+    except Exception as e:
+        return False, f"این چت پیدا نشد یا بات داخلش نیست: {e}"
+    link = link or (f"https://t.me/{chat.username}" if chat.username else "")
+    if not link:
+        return False, "این چت خصوصی است؛ لینک دعوتش را هم بده."
+    try:
+        me = await bot.get_chat_member(chat.id, bot.id)
+        if me.status not in ("administrator", "creator"):
+            return False, "اول بات را در آن چت ادمین کن، بعد دوباره امتحان کن."
+    except Exception as e:
+        return False, f"بات به این چت دسترسی ندارد: {e}"
+    meta["force"] = [c for c in meta["force"] if c["id"] != chat.id] + [{"id": chat.id, "title": chat.title or str(chat.id), "link": link}]
+    member_cache.clear()
+    await save()
+    return True, f"اضافه شد: {chat.title}"
+
+
+async def force_remove(chat_id):
+    meta["force"] = [c for c in meta["force"] if str(c["id"]) != str(chat_id)]
+    member_cache.clear()
+    await save()
+
+
 @dp.message(Command("forcejoin"), is_admin)
 async def forcejoin(m: Message, command: CommandObject):
     parts = (command.args or "").split()
-    usage = ("عضویت اجباری (بات باید در آن کانال/گروه ادمین باشد):\n"
+    usage = ("عضویت اجباری (بات باید در آن کانال یا گروه ادمین باشد):\n"
              "/forcejoin add @channel\n/forcejoin add -1001234567890 https://t.me/+invitelink\n"
              "/forcejoin remove @channel\n/forcejoin clear\n/forcejoin list")
     if not parts or parts[0] == "list":
@@ -138,29 +227,15 @@ async def forcejoin(m: Message, command: CommandObject):
         return await m.answer("عضویت اجباری خاموش شد.")
     if len(parts) < 2 or parts[0] not in ("add", "remove"):
         return await m.answer(usage)
-    target = int(parts[1]) if parts[1].lstrip("-").isdigit() else parts[1]
-    try:
-        chat = await bot.get_chat(target)
-    except Exception as e:
-        return await m.answer(f"این چت پیدا نشد یا بات داخلش نیست: {e}")
     if parts[0] == "remove":
-        meta["force"] = [c for c in meta["force"] if c["id"] != chat.id]
-        member_cache.clear()
-        await save()
+        try:
+            chat = await bot.get_chat(int(parts[1]) if parts[1].lstrip("-").isdigit() else parts[1])
+            await force_remove(chat.id)
+        except Exception:
+            return await m.answer("پیدا نشد.")
         return await m.answer("حذف شد.")
-    link = parts[2] if len(parts) > 2 else (f"https://t.me/{chat.username}" if chat.username else "")
-    if not link:
-        return await m.answer("این چت خصوصی است؛ لینک دعوتش را هم بنویس: /forcejoin add -100... https://t.me/+...")
-    try:
-        me = await bot.get_chat_member(chat.id, bot.id)
-        if me.status not in ("administrator", "creator"):
-            return await m.answer("اول بات را در آن چت ادمین کن، بعد دوباره بزن.")
-    except Exception as e:
-        return await m.answer(f"بات به این چت دسترسی ندارد: {e}")
-    meta["force"] = [c for c in meta["force"] if c["id"] != chat.id] + [{"id": chat.id, "title": chat.title or str(chat.id), "link": link}]
-    member_cache.clear()
-    await save()
-    await m.answer(f"اضافه شد: {chat.title}\nتعداد قفل‌ها: {len(meta['force'])}")
+    ok, text = await force_add(parts[1], parts[2] if len(parts) > 2 else None)
+    await m.answer(text + (f"\nتعداد قفل‌ها: {len(meta['force'])}" if ok else ""))
 
 
 # ---------- قیمت دلار و جایزه ----------
@@ -222,9 +297,18 @@ async def record_prize():
                 print("prize notify failed:", e)
 
 
+@dp.message(Command("gems"), is_admin)
+async def give_gems(m: Message, command: CommandObject):
+    parts = (command.args or "").split()
+    if len(parts) != 2 or parts[0] not in meta["users"] or not parts[1].lstrip("-").isdigit():
+        return await m.answer("/gems 123456 10  (شناسه و تعداد جم)")
+    meta["users"][parts[0]]["gems"] = max(0, meta["users"][parts[0]].get("gems", 0) + int(parts[1]))
+    await m.answer(f"موجودی: {meta['users'][parts[0]]['gems']} جم")
+
+
 @dp.message(Command("winners"), is_admin)
 async def winners(m: Message):
-    rows = [f"{time.strftime('%Y-%m-%d', time.gmtime(w['at'] + 12600))} | {w['id']} | @{w['username'] or '-'} | {w['country']}"
+    rows = [f"{time.strftime('%Y-%m-%d', time.gmtime(w['at'] + 12600))} | {w['id']} | @{w['username'] or '-'} | {w['country']}" + (" | پرداخت شد" if w.get("paid") else "")
             for w in meta["winners"][-20:]]
     await m.answer("\n".join(rows) or "هنوز برنده‌ای ثبت نشده.")
 
@@ -242,33 +326,44 @@ async def set_rate(m: Message, command: CommandObject):
                    + "\nثبت دستی تا ۲۴ ساعت: /rate 300000 ، خودکار: /rate auto")
 
 
-ADMIN_COMMANDS = [("forcejoin", "عضویت اجباری کانال/گروه"), ("winners", "برندگان جایزه"), ("rate", "قیمت دلار"), ("stats", "آمار بات"), ("ban", "مسدود کردن: /ban 123"), ("unban", "رفع مسدودی: /unban 123"),
-                  ("banlist", "فهرست مسدودها"), ("broadcast", "پیام همگانی: /broadcast متن"),
-                  ("backup", "دریافت فایل اطلاعات"), ("endmatch", "پایان مسابقه: /endmatch quick یا prize"), ("reset", "ریست همه بازی‌ها")]
+ADMIN_COMMANDS = [("panel", "پنل مدیریت (آمار، کاربران، مسابقه‌ها)"), ("stats", "آمار زنده"), ("broadcast", "پیام همگانی"),
+                  ("ban", "مسدود کردن کاربر"), ("unban", "آزاد کردن کاربر"), ("banlist", "فهرست مسدودها"),
+                  ("gems", "هدیه یا کسر جم"), ("forcejoin", "عضویت اجباری کانال و گروه"), ("rate", "قیمت دلار برای جایزه"),
+                  ("winners", "برندگان جایزه"), ("endmatch", "پایان زودهنگام مسابقه"), ("backup", "فایل پشتیبان"),
+                  ("reset", "شروع همه بازی‌ها از صفر")]
 
 
 def stats_text():
     now = time.time()
-    users = meta["users"].values()
+    users = list(meta["users"].values())
+
     def describe(s):
-        state = "در جریان" if s["end"] is not None and s["winner"] is None else "منتظر شروع"
-        return f"{state}، {len(s['players'])} بازیکن"
+        humans = sum(not p["bot"] for p in s["players"].values())
+        running = s["end"] is not None and s["winner"] is None
+        return ("در جریان" if running else "منتظر شروع") + f" · {humans} بازیکن"
 
     return "\n".join([
-        f"کل کاربران: {len(users)}",
-        f"فعال در ۲۴ ساعت: {sum(now - u['last'] < 86400 for u in users)}",
-        f"کاربر تازه در ۲۴ ساعت: {sum(now - u['first'] < 86400 for u in users)}",
-        f"مسابقه ۲۴ ساعته: {describe(online)}",
-        f"مسابقه سریع: {describe(quick)}",
-        f"در صف عضوگیری: {len(meta['waiting'])}",
-        f"تمرین‌های در حافظه: {len(solo)}",
-        f"مسدودها: {len(meta['banned'])}",
+        f"<b>آمار خط‌ونشان</b>\n{LINE}",
+        f"◆ کل کاربران: <b>{len(users)}</b>",
+        f"◆ فعال در ۲۴ ساعت: <b>{sum(now - u['last'] < 86400 for u in users)}</b>",
+        f"◆ کاربر تازه در ۲۴ ساعت: <b>{sum(now - u['first'] < 86400 for u in users)}</b>",
+        f"◆ مسابقه ۲۴ ساعته: {describe(online)}",
+        f"◆ مسابقه سریع: {describe(quick)}",
+        f"◆ در صف عضوگیری: {len(meta['waiting'])}",
+        f"◆ جم در گردش: {sum(u.get('gems', 0) for u in users)}",
+        f"◆ مسدودها: {len(meta['banned'])}",
     ])
+
+
+@dp.message(Command("panel"), is_admin)
+async def panel(m: Message):
+    await m.answer("پنل مدیریت آماده است.", reply_markup=InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="باز کردن پنل", web_app=WebAppInfo(url=ADMIN_URL))]]))
 
 
 @dp.message(Command("stats"), is_admin)
 async def stats(m: Message):
-    await m.answer(stats_text())
+    await m.answer(stats_text(), parse_mode="HTML")
 
 
 @dp.message(Command("ban"), is_admin)
@@ -391,7 +486,8 @@ async def notify(notes):
     for uid, text in notes:
         important = (text.startswith(("هشدار", "مسابقه", "آژیر", "نبرد در خاک")) or "پیشنهاد دوستی" in text
                      or "تو را فتح کرد" in text)
-        if not important or time.time() - last_sent.get(uid, 0) < 30:
+        urgent = text.startswith(("آژیر", "مسابقه تمام شد", "هشدار: ناوگان", "هشدار: جنگنده")) or "فتح کرد" in text
+        if not important or time.time() - last_sent.get(uid, 0) < (8 if urgent else 30):
             continue
         last_sent[uid] = time.time()
         try:
@@ -400,7 +496,144 @@ async def notify(notes):
             print("notify failed:", e)
 
 
-ACTIONS = ("view", "join", "build", "attack", "strike", "reinforce", "retreat", "friend", "decline", "break", "restart")
+ACTIONS = ("view", "join", "build", "attack", "strike", "reinforce", "retreat", "friend", "decline", "break", "restart",
+           "shield", "say", "liberate")
+
+# ---------- جم، فروشگاه، لیگ، دعوت ----------
+LEAGUES = [0, 100, 300, 700, 1500]                      # برنز، نقره، طلا، الماس، افسانه
+POINTS = [30, 20, 12, 8, 8, 8, 8, 8, 8, 8]              # امتیاز رتبه‌های ۱ تا ۱۰؛ بقیه ۲
+SHOP = {"pat_stripes": 15, "pat_dots": 15, "pat_grid": 20, "pat_waves": 20, "pat_chevron": 25, "pat_stars": 30,
+        "col_gold": 12, "col_crimson": 12, "col_emerald": 12, "col_violet": 12, "col_cyan": 12, "col_rose": 12}
+REF_GEMS, REF_FRIEND_GEMS, REF_LIMIT = 5, 3, 30
+top_cache = [0, []]
+
+
+def league_of(points):
+    return max(i for i, need in enumerate(LEAGUES) if points >= need)
+
+
+def tehran_day(now):
+    return time.strftime("%Y-%m-%d", time.gmtime(now + 12600))
+
+
+def claim_daily(info, now):
+    """پاداش ورود روزانه: ۱ جم، و ۳ جم بیشتر در هر روز هفتم پیاپی."""
+    today = tehran_day(now)
+    if info.get("daily") == today:
+        return 0
+    info["streak"] = info.get("streak", 0) + 1 if info.get("daily") == tehran_day(now - 86400) else 1
+    gain = 1 + (3 if info["streak"] % 7 == 0 else 0)
+    info["gems"] = info.get("gems", 0) + gain
+    info["daily"] = today
+    return gain
+
+
+def settle(s):
+    """پایان مسابقه آنلاین: امتیاز لیگ و جم به هر بازیکن واقعی (فقط یک بار)."""
+    if s["mode"] == "solo" or s["winner"] is None or s.get("settled"):
+        return []
+    s["settled"] = True
+    order = game.ranking(s)
+    big = 2 if s["mode"] == "online" else 1
+    notes = []
+    for uid, p in s["players"].items():
+        info = meta["users"].get(uid)
+        if p["bot"] or info is None:
+            continue
+        rank = order.index(uid) + 1 if uid in order else len(order) + 1
+        points = (POINTS[rank - 1] if rank <= len(POINTS) else 2) * big
+        gems = 0
+        if rank == 1:
+            gems = 20 if big == 2 else 5
+            info["wins"] = info.get("wins", 0) + 1
+        elif rank <= 3:
+            gems = 8 if big == 2 else 2
+        info["points"] = info.get("points", 0) + points
+        info["gems"] = info.get("gems", 0) + gems
+        notes.append((uid, f"مسابقه تمام شد. رتبه تو: {rank}، {points} امتیاز و {gems} جم گرفتی."))
+    return notes
+
+
+def pay_referral(uid):
+    """وقتی دعوت‌شده برای اولین بار وارد بازی شد، هر دو جم می‌گیرند."""
+    info = meta["users"].get(uid, {})
+    boss = meta["users"].get(info.get("ref_by", ""))
+    if not boss or info.get("ref_paid") or boss.get("refs", 0) >= REF_LIMIT:
+        return None
+    info["ref_paid"] = True
+    boss["refs"] = boss.get("refs", 0) + 1
+    boss["gems"] = boss.get("gems", 0) + REF_GEMS
+    info["gems"] = info.get("gems", 0) + REF_FRIEND_GEMS
+    return info["ref_by"]
+
+
+async def dm(uid, fa, en):
+    try:
+        await bot.send_message(int(uid), en if lang_of(uid) == "en" else fa)
+    except Exception as e:
+        print("dm failed:", e)
+
+
+def board(now):
+    if now - top_cache[0] > 20:
+        rows = sorted(((i["points"], i.get("name", ""), u) for u, i in meta["users"].items() if i.get("points")), reverse=True)
+        top_cache[:] = [now, rows]
+    return top_cache[1]
+
+
+async def profile_api(request: web.Request):
+    try:
+        body = await request.json()
+        user = verify(body.get("initData", ""), TOKEN)
+        action, item, slot = body.get("action") or "view", str(body.get("item") or ""), str(body.get("slot") or "")
+        lang = "en" if body.get("lang") == "en" else "fa"
+        if action not in ("view", "buy", "equip"):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        return web.json_response({"error": "درخواست نامعتبر / Invalid request"}, status=400)
+    if not user:
+        return web.json_response({"error": i18n.text("از داخل تلگرام وارد شو", lang)}, status=401)
+    uid = str(user["id"])
+    if uid in meta["banned"]:
+        return web.json_response({"error": i18n.text("دسترسی تو مسدود شده است", lang)}, status=403)
+    gaps = await missing_channels(uid)
+    if gaps:
+        return web.json_response({"error": i18n.text("اول در کانال‌های زیر عضو شو", lang), "join": gaps}, status=403)
+    username = (await bot.me()).username
+    async with lock:
+        now = time.time()
+        info = meta["users"].setdefault(uid, {"first": now, "last": now})
+        info["last"], info["name"], info["lang"], info["username"] = int(now), user.get("first_name", ""), lang, user.get("username", "")
+        claimed, error = claim_daily(info, now), None
+        owned, skin = info.setdefault("owned", []), info.setdefault("skin", {})
+        if action == "buy":
+            if item not in SHOP:
+                error = "این آیتم وجود ندارد"
+            elif item in owned:
+                error = "قبلاً خریده‌ای"
+            elif info.get("gems", 0) < SHOP[item]:
+                error = "جم کافی نداری"
+            else:
+                info["gems"] -= SHOP[item]
+                owned.append(item)
+                skin[item[:3]] = item  # خریدن، همان لحظه هم می‌پوشاند
+        elif action == "equip":
+            if item and item not in owned:
+                error = "اول آن را بخر"
+            elif item:
+                skin[item[:3]] = item
+            else:
+                skin.pop(slot, None)
+        points, rows = info.get("points", 0), board(now)
+        data = {"gems": info.get("gems", 0), "streak": info.get("streak", 0), "points": points, "league": league_of(points),
+                "next": next((n for n in LEAGUES if n > points), None), "owned": owned, "skin": skin, "refs": info.get("refs", 0),
+                "wins": info.get("wins", 0), "shop": SHOP, "claimed": claimed,
+                "rank": 1 + sum(r[0] > points for r in rows) if points else None,
+                "top": [[r[1], r[0], league_of(r[0])] for r in rows[:10]],
+                "link": f"https://t.me/{username}?start=ref_{uid}", "ref_gems": REF_GEMS}
+    if action == "buy" and not error:
+        await save()
+    return web.json_response({"error": i18n.text(error, lang)} if error else data)
 
 
 def apply(s, uid, action, a, now):
@@ -422,6 +655,10 @@ def apply(s, uid, action, a, now):
         game.decline(s, uid, a["other"], now)
     elif action == "break":
         game.unfriend(s, uid, a["other"], now)
+    elif action == "liberate":
+        game.liberate(s, uid, a["n"], now)
+    elif action == "say":
+        game.say(s, uid, a["name"], a["kind"], now)
 
 
 async def api(request: web.Request):
@@ -462,18 +699,29 @@ async def api(request: web.Request):
         if s is None or (action == "restart" and (mode == "solo" or s["winner"] is not None)):
             s = game.new_state(mode)
         game.resolve(s, now)
+        settled = settle(s)
         error = None
+        paid = None
         try:
             if uid in s["players"]:
                 game.produce(s, uid, now)
-            apply(s, uid, action, a, now)
+            if action == "shield":
+                cost = game.SHIELD_ITEM[mode][2]
+                if info.get("gems", 0) < cost:
+                    raise game.GameError("جم کافی نداری")
+                game.shield(s, uid, now)
+                info["gems"] = info.get("gems", 0) - cost
+            else:
+                apply(s, uid, action, a, now)
+            if action == "join":
+                paid = pay_referral(uid)
         except game.LateJoin as e:
             error = str(e)
             if uid not in meta["waiting"]:  # فقط مسابقه سریع
                 meta["waiting"].append(uid)
         except game.GameError as e:
             error = str(e)
-        notes = game.collect(s, now)
+        notes = game.collect(s, now) + settled
         if mode == "online":
             online = s
         elif mode == "quick":
@@ -484,8 +732,13 @@ async def api(request: web.Request):
         result = {"error": i18n.text(error, lang)} if error else i18n.view(game.view(s, uid, now), lang)
         if mode == "online" and not error:
             result["prize"] = prize()
+        if not error:
+            result["gems"] = info.get("gems", 0)
+            result["skins"] = {i: meta["users"][i]["skin"] for i in result["players"] if meta["users"].get(i, {}).get("skin")}
     await record_prize()
     asyncio.create_task(notify(notes))
+    if paid:
+        asyncio.create_task(dm(paid, f"دوستت وارد بازی شد: {REF_GEMS} جم گرفتی.", f"Your friend joined: you got {REF_GEMS} gems."))
     response = web.json_response(result)
     response.enable_compression()
     return response
@@ -499,6 +752,121 @@ async def shapes(_):
 
 async def prize_info(_):
     return web.json_response(prize())
+
+
+async def admin_page(_):
+    return web.FileResponse(Path(__file__).parent / "static" / "admin.html", headers={"Cache-Control": "no-cache"})
+
+
+def overview(now):
+    users = list(meta["users"].values())
+    per_day = {}
+    for u in users:
+        per_day[tehran_day(u.get("first", now))] = per_day.get(tehran_day(u.get("first", now)), 0) + 1
+
+    def match(key, title, s):
+        running = s["end"] is not None and s["winner"] is None
+        winner = s["players"].get(s["winner"], {}).get("name") if s["winner"] else None
+        return {"key": key, "title": title, "running": running, "players": sum(not p["bot"] for p in s["players"].values()),
+                "left": max(0, int(s["end"] - now)) if running else None, "winner": winner}
+
+    return {"users": len(users), "active_1d": sum(now - u.get("last", 0) < 86400 for u in users),
+            "active_7d": sum(now - u.get("last", 0) < 7 * 86400 for u in users),
+            "new_1d": sum(now - u.get("first", 0) < 86400 for u in users), "banned": len(meta["banned"]),
+            "gems": sum(u.get("gems", 0) for u in users), "waiting": len(meta["waiting"]), "solo": len(solo),
+            "growth": [[tehran_day(now - 86400 * i)[5:], per_day.get(tehran_day(now - 86400 * i), 0)] for i in range(13, -1, -1)],
+            "matches": [match("prize", "مسابقه ۲۴ ساعته", online), match("quick", "مسابقه سریع", quick)],
+            "rate": prize(), "force": meta["force"], "winners": [{**w, "i": i} for i, w in reversed(list(enumerate(meta["winners"]))[-30:])],
+            "top": [[r[1], r[0]] for r in board(now)[:5]]}
+
+
+async def do_ban(uid):
+    async with lock:
+        if uid not in meta["banned"]:
+            meta["banned"].append(uid)
+        for s in (online, quick):
+            for cell, owner in list(s["cells"].items()):
+                if owner == uid:
+                    del s["cells"][cell]
+            s["parts"] = {c: p for c, p in s.get("parts", {}).items() if p["uid"] != uid}
+            s["marches"] = [x for x in s["marches"] if x["from"] != uid]
+            s["battles"] = [x for x in s["battles"] if uid not in (x["from"], x["owner"])]
+    await save()
+
+
+async def send_all(text):
+    for uid in list(meta["users"]):
+        if uid in meta["banned"]:
+            continue
+        try:
+            await bot.send_message(int(uid), text)
+        except Exception as e:
+            print("broadcast failed:", e)
+        await asyncio.sleep(0.05)
+
+
+async def adminapi(request: web.Request):
+    try:
+        body = await request.json()
+        user = verify(body.get("initData", ""), TOKEN)
+    except (ValueError, TypeError, AttributeError):
+        return web.json_response({"error": "درخواست نامعتبر"}, status=400)
+    if not user or not ADMIN or user["id"] != ADMIN:
+        return web.json_response({"error": "دسترسی ندارید"}, status=403)
+    action, now, note = body.get("action", "overview"), time.time(), None
+    uid = str(body.get("id") or "")
+    if action == "users":
+        q = str(body.get("q") or "").strip().lower().lstrip("@")
+        rows = [(u.get("last", 0), i, u) for i, u in meta["users"].items()
+                if not q or q == i or q in u.get("name", "").lower() or q in u.get("username", "").lower()]
+        rows.sort(reverse=True)
+        return web.json_response({"users": [{"id": i, "name": u.get("name", ""), "username": u.get("username", ""), "last": int(now - last),
+                                             "gems": u.get("gems", 0), "points": u.get("points", 0), "banned": i in meta["banned"],
+                                             "lang": u.get("lang")} for last, i, u in rows[:30]]})
+    if action == "ban" and uid.isdigit() and int(uid) != ADMIN:
+        await do_ban(uid)
+        note = "مسدود شد"
+    elif action == "unban" and uid in meta["banned"]:
+        meta["banned"].remove(uid)
+        await save()
+        note = "آزاد شد"
+    elif action == "gems" and uid in meta["users"]:
+        meta["users"][uid]["gems"] = max(0, meta["users"][uid].get("gems", 0) + int(body.get("n") or 0))
+        await save()
+        note = "جم‌ها به‌روز شد"
+    elif action == "broadcast" and str(body.get("text") or "").strip():
+        asyncio.create_task(send_all(str(body["text"]).strip()))
+        note = f"پیام برای {len(meta['users']) - len(meta['banned'])} نفر در صف ارسال است"
+    elif action == "endmatch":
+        target = {"quick": quick, "prize": online}.get(body.get("which"))
+        if target is None or target["end"] is None or target["winner"] is not None:
+            return web.json_response({"error": "مسابقه‌ای در جریان نیست"})
+        async with lock:
+            target["end"] = now
+        note = "مسابقه تمام می‌شود"
+    elif action == "rate":
+        value = str(body.get("value") or "").replace(",", "")
+        if value == "auto":
+            meta["rate"] = None
+            await refresh_rate()
+        elif value.isdigit():
+            meta["rate"] = {"value": int(value), "at": int(now), "manual": True}
+        note = "قیمت دلار به‌روز شد"
+    elif action == "paid":
+        index = int(body.get("index", -1))
+        if 0 <= index < len(meta["winners"]):
+            meta["winners"][index]["paid"] = not meta["winners"][index].get("paid")
+            await save()
+    elif action == "force_add":
+        ok, note = await force_add(str(body.get("chat") or "").strip(), str(body.get("link") or "").strip() or None)
+        if not ok:
+            return web.json_response({"error": note})
+    elif action == "force_remove":
+        await force_remove(body.get("chat"))
+    elif action == "backup":
+        await send_backup()
+        note = "فایل پشتیبان در چت بات فرستاده شد"
+    return web.json_response({**overview(now), "note": note})
 
 
 async def index(_):
@@ -517,7 +885,7 @@ async def ticker():
                 notes = []
                 for s in (online, quick):
                     game.resolve(s, now)
-                    notes += game.collect(s, now)
+                    notes += game.collect(s, now) + settle(s)
                 waiting = []
                 if quick["winner"] is not None and meta["waiting"]:
                     waiting, meta["waiting"] = meta["waiting"], []
@@ -565,7 +933,8 @@ async def main():
     online = online if usable(online, "online") else game.new_state("online")
     quick = quick if usable(quick, "quick") else game.new_state("quick")
     app = web.Application()
-    app.add_routes([web.get("/", index), web.get("/map", shapes), web.get("/prize", prize_info), web.post("/api", api)])
+    app.add_routes([web.get("/", index), web.get("/map", shapes), web.get("/prize", prize_info), web.post("/api", api), web.post("/profile", profile_api),
+                    web.get("/admin", admin_page), web.post("/adminapi", adminapi)])
     runner = web.AppRunner(app)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", 8080))).start()
