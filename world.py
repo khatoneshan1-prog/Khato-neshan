@@ -55,6 +55,14 @@ def _rasterize():
                 for a, b in zip(xs[::2], xs[1::2]):
                     for col in range(max(0, math.ceil(a + 179.5)), min(GW, math.floor(b + 179.5) + 1)):
                         land[row * GW + col] = 1
+    # خط ساحل هم خشکی حساب می‌شود تا نوارهای باریک خاک (تنگه‌ها و شبه‌جزیره‌ها) از دست نروند
+    for rings in SHAPES:
+        for ring in rings:
+            for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+                steps = max(1, int(max(abs(x2 - x1), abs(y2 - y1)) / 0.25))
+                for k in range(steps + 1):
+                    x, y = x1 + (x2 - x1) * k / steps, y1 + (y2 - y1) * k / steps
+                    land[min(GH - 1, max(0, int(y + 90))) * GW + int(x + 180) % GW] = 1
     WATER.clear()
     WATER.extend(not v for v in land)
 
@@ -71,12 +79,30 @@ def _around(i):
                 yield (y + dy) * GW + (x + dx) % GW   # دور زدن از خط ۱۸۰ درجه
 
 
-def _water_near(lon, lat, reach=4):
+def _is_water(lon, lat):
+    return WATER[min(GH - 1, max(0, int(lat + 90))) * GW + int(lon + 180) % GW]
+
+
+def clear_line(a, b, skip=1.2):
+    """آیا پاره‌خط a تا b (جز نزدیکی دو سرش) فقط از آب می‌گذرد؟"""
+    total = angle(a, b)
+    for k in range(1, int(total / 0.25)):
+        f = k * 0.25 / total
+        if k * 0.25 < skip or total - k * 0.25 < skip:
+            continue
+        lon = a[0] + ((b[0] - a[0] + 180) % 360 - 180) * f
+        if not _is_water(lon, a[1] + (b[1] - a[1]) * f):
+            return False
+    return True
+
+
+def _water_near(lon, lat, reach=6):
+    """نزدیک‌ترین خانه آبی که از نقطه ساحلی، مستقیم و بدون عبور از خشکی دیده شود."""
     x, y = int((lon + 180) % 360), min(GH - 1, max(0, int(lat + 90)))
     cands = [((y + dy) * GW + (x + dx) % GW) for dy in range(-reach, reach + 1) for dx in range(-reach, reach + 1)
              if 0 <= y + dy < GH]
-    cands = [i for i in cands if WATER[i]]
-    return min(cands, key=lambda i: angle((lon, lat), _point(i)), default=None)
+    cands = sorted((i for i in cands if WATER[i]), key=lambda i: angle((lon, lat), _point(i)))
+    return next((i for i in cands[:40] if clear_line((lon, lat), _point(i))), None)
 
 
 @functools.lru_cache(maxsize=2000)
@@ -113,7 +139,12 @@ def sea_route(a, b):
     """مسیری از a تا b که فقط از آب می‌گذرد (دو سر آن ساحل است). اگر نباشد None."""
     start, goal = _water_near(*a), _water_near(*b)
     path = None if start is None or goal is None else _water_path(start, goal)
-    return path and [list(a)] + [list(p) for p in path] + [list(b)]
+    if not path:
+        return None
+    route = [list(a)] + [list(p) for p in path] + [list(b)]
+    if not all(clear_line(p, q, 0.01) or k in (0, len(route) - 2) for k, (p, q) in enumerate(zip(route, route[1:]))):
+        return None
+    return route
 
 
 def _grains(cell):
