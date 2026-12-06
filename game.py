@@ -175,7 +175,25 @@ def add_player(s, uid, name, cell, now, bot=False):
     log = s["players"].get(uid, {}).get("log", [])
     s["cells"][str(cell)] = uid
     s["players"][uid] = {"name": name, "money": START_MONEY, "soldiers": 0, "shield": now + (SHIELD if bot else 2 * SHIELD) * pace(s),
-                         "updated": now, "inbox": [], "log": log, "bot": bot, "ci": len(s["players"])}
+                         "updated": now, "inbox": [], "log": log, "bot": bot, "ci": -1}
+    colors(s)
+
+
+def colors(s):
+    """هر بازیکن یک شماره رنگ یکتا دارد؛ ذخیره‌های قدیمی (بدون رنگ یا با رنگ تکراری) اصلاح می‌شوند."""
+    used = set()
+    for p in s["players"].values():
+        if p.get("ci", -1) >= 0 and p["ci"] not in used:
+            used.add(p["ci"])
+        else:
+            p["ci"] = -1
+    nxt = 0
+    for p in s["players"].values():
+        if p["ci"] < 0:
+            while nxt in used:
+                nxt += 1
+            p["ci"] = nxt
+            used.add(nxt)
 
 
 def add_bots(s, now):
@@ -690,6 +708,7 @@ def finish(s):
 def resolve(s, now):
     """رویدادها را به ترتیب زمان تا اکنون (یا پایان مسابقه) اجرا می‌کند."""
     s.setdefault("parts", {})
+    colors(s)
     for b in s["battles"]:  # ذخیره‌های نسخه قبل هم باز می‌شوند
         b.setdefault("start", max(1, b["d"]))
         b.setdefault("k0", 0)
