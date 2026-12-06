@@ -30,7 +30,7 @@ pool = None
 online = None          # مسابقه ۲۴ ساعته جایزه‌دار
 quick = None           # مسابقه سریع ۱۰ دقیقه‌ای
 solo = {}              # تمرین با ربات: uid -> (state, آخرین استفاده)
-meta = {"users": {}, "banned": [], "waiting": [], "backup_day": "", "winners": [], "rate": None}
+meta = {"users": {}, "banned": [], "waiting": [], "backup_day": "", "winners": [], "rate": None, "force": []}
 PRIZE_USD = 1
 RATE_URL = os.getenv("RATE_URL", "https://alanchand.com/")
 saved = {}             # آخرین نسخه ذخیره‌شده هر کلید
@@ -97,6 +97,70 @@ async def myid(m: Message):
 # ---------- مدیریت (فقط ADMIN_ID) ----------
 def is_admin(m: Message):
     return bool(ADMIN) and m.from_user.id == ADMIN and m.chat.type == "private"
+
+
+# ---------- عضویت اجباری ----------
+member_cache = {}   # uid -> (زمان، عضو است؟)
+
+
+async def missing_channels(uid):
+    """کانال‌ها/گروه‌هایی که کاربر هنوز عضوشان نیست (ادمین و حالت بدون قفل: خالی)."""
+    if not meta["force"] or uid == str(ADMIN):
+        return []
+    hit = member_cache.get(uid)
+    if hit and time.time() - hit[0] < (60 if not hit[1] else 20):
+        return hit[1]
+    gaps = []
+    for ch in meta["force"]:
+        try:
+            m = await bot.get_chat_member(ch["id"], int(uid))
+            if m.status in ("left", "kicked"):
+                gaps.append({"title": ch["title"], "link": ch["link"]})
+        except Exception as e:  # بات ادمین آنجا نیست؛ کاربر قفل نشود
+            print("force check failed:", ch["id"], repr(e))
+    member_cache[uid] = (time.time(), gaps)
+    return gaps
+
+
+@dp.message(Command("forcejoin"), is_admin)
+async def forcejoin(m: Message, command: CommandObject):
+    parts = (command.args or "").split()
+    usage = ("عضویت اجباری (بات باید در آن کانال/گروه ادمین باشد):\n"
+             "/forcejoin add @channel\n/forcejoin add -1001234567890 https://t.me/+invitelink\n"
+             "/forcejoin remove @channel\n/forcejoin clear\n/forcejoin list")
+    if not parts or parts[0] == "list":
+        rows = [f"{c['title']} | {c['link']}" for c in meta["force"]]
+        return await m.answer("\n".join(rows) or "عضویت اجباری خاموش است.\n\n" + usage)
+    if parts[0] == "clear":
+        meta["force"] = []
+        member_cache.clear()
+        await save()
+        return await m.answer("عضویت اجباری خاموش شد.")
+    if len(parts) < 2 or parts[0] not in ("add", "remove"):
+        return await m.answer(usage)
+    target = int(parts[1]) if parts[1].lstrip("-").isdigit() else parts[1]
+    try:
+        chat = await bot.get_chat(target)
+    except Exception as e:
+        return await m.answer(f"این چت پیدا نشد یا بات داخلش نیست: {e}")
+    if parts[0] == "remove":
+        meta["force"] = [c for c in meta["force"] if c["id"] != chat.id]
+        member_cache.clear()
+        await save()
+        return await m.answer("حذف شد.")
+    link = parts[2] if len(parts) > 2 else (f"https://t.me/{chat.username}" if chat.username else "")
+    if not link:
+        return await m.answer("این چت خصوصی است؛ لینک دعوتش را هم بنویس: /forcejoin add -100... https://t.me/+...")
+    try:
+        me = await bot.get_chat_member(chat.id, bot.id)
+        if me.status not in ("administrator", "creator"):
+            return await m.answer("اول بات را در آن چت ادمین کن، بعد دوباره بزن.")
+    except Exception as e:
+        return await m.answer(f"بات به این چت دسترسی ندارد: {e}")
+    meta["force"] = [c for c in meta["force"] if c["id"] != chat.id] + [{"id": chat.id, "title": chat.title or str(chat.id), "link": link}]
+    member_cache.clear()
+    await save()
+    await m.answer(f"اضافه شد: {chat.title}\nتعداد قفل‌ها: {len(meta['force'])}")
 
 
 # ---------- قیمت دلار و جایزه ----------
@@ -178,7 +242,7 @@ async def set_rate(m: Message, command: CommandObject):
                    + "\nثبت دستی تا ۲۴ ساعت: /rate 300000 ، خودکار: /rate auto")
 
 
-ADMIN_COMMANDS = [("winners", "برندگان جایزه"), ("rate", "قیمت دلار"), ("stats", "آمار بات"), ("ban", "مسدود کردن: /ban 123"), ("unban", "رفع مسدودی: /unban 123"),
+ADMIN_COMMANDS = [("forcejoin", "عضویت اجباری کانال/گروه"), ("winners", "برندگان جایزه"), ("rate", "قیمت دلار"), ("stats", "آمار بات"), ("ban", "مسدود کردن: /ban 123"), ("unban", "رفع مسدودی: /unban 123"),
                   ("banlist", "فهرست مسدودها"), ("broadcast", "پیام همگانی: /broadcast متن"),
                   ("backup", "دریافت فایل اطلاعات"), ("endmatch", "پایان مسابقه: /endmatch quick یا prize"), ("reset", "ریست همه بازی‌ها")]
 
@@ -345,7 +409,7 @@ def apply(s, uid, action, a, now):
     elif action == "build":
         game.build(s, uid, a["cell"], a["kind"], a["lon"], a["lat"], now)
     elif action == "attack":
-        game.attack(s, uid, a["cell"], a["n"], a["kind"], now)
+        game.attack(s, uid, a["cell"], a["n"], a["kind"], now, a["lon"] or None, a["lat"] or None)
     elif action == "strike":
         game.strike(s, uid, a["cell"], a["kind"], a["lon"], a["lat"], now)
     elif action == "reinforce":
@@ -379,6 +443,10 @@ async def api(request: web.Request):
     uid = str(user["id"])
     if uid in meta["banned"]:
         return web.json_response({"error": i18n.text("دسترسی تو مسدود شده است", lang)}, status=403)
+
+    gaps = await missing_channels(uid)
+    if gaps:
+        return web.json_response({"error": i18n.text("اول در کانال‌های زیر عضو شو", lang), "join": gaps}, status=403)
 
     async with lock:
         now = time.time()
