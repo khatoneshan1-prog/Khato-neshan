@@ -17,6 +17,8 @@ RULES = [(re.compile("^" + fa + "$"), en) for fa, en in [
     ("تو الان در بازی هستی", "You are already playing"),
     ("برای کشورت یک نام بنویس", "Enter a name for your country"),
     ("این نام گرفته شده", "That name is taken"),
+    ("این نام مناسب نیست", "That name is not allowed"),
+    ("این پیام مناسب نیست", "That message is not allowed"),
     ("این سرزمین دیگر آزاد نیست", "This territory is no longer free"),
     ("پول کافی نیست", "Not enough money"),
     ("این سرزمین ساحل ندارد", "This territory has no coast"),
@@ -77,7 +79,7 @@ RULES = [(re.compile("^" + fa + "$"), en) for fa, en in [
     (r"نبرد در خاک تو شروع شد\. نیروی کمکی بفرست\.", "A battle started on your land. Send reinforcements."),
     (r"پیروزی! یک سرزمین فتح شد و (\d+) اسیر به ارتشت پیوستند\.", r"Victory! Territory conquered; \1 prisoners joined your army."),
     (r"(.+) یک سرزمین تو را فتح کرد\.", r"\1 conquered one of your territories."),
-    (r"گنج را به دست آوردی: (.+) میلیون دلار\.", r"You seized the treasure: $\1 million."),
+    (r"گنج را به دست آوردی: (.+) دلار\.", r"You seized the treasure: $\1."),
     (r"حمله متوقف شد؛ بخشی که گرفته‌ای مرز تازه است\.", "Attack stalled; the land you took is the new border."),
     (r"حمله شکست خورد و نیروهایت از بین رفتند\.", "Attack failed and your troops were lost."),
     (r"دفاع موفق بود؛ (\d+) اسیر گرفتی\.", r"Defense held; you took \1 prisoners."),
@@ -96,6 +98,9 @@ def text(message, lang):
         return message
     for pattern, english in RULES:
         found = pattern.match(message)
+        if found and message.startswith("گنج را"):   # مبلغ فارسی (۱٫۵ میلیارد) به انگلیسی
+            amount = found[1].translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٫", "0123456789.")).replace("میلیارد", "billion").replace("میلیون", "million")
+            return f"You seized the treasure: ${amount}."
         if found:
             # اسم ربات‌ها هم انگلیسی می‌شود
             return re.sub(r"\\(\d)", lambda m: NAMES.get(found[int(m[1])], found[int(m[1])]), english)
