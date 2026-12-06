@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>پنل مدیریت خط‌ونشان</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#0b1020;--card:#131a30;--line:#222b48;--tx:#e8ecf8;--mu:#8b95b8;--ac:#ff5a3c;--ok:#35d07f;--bad:#ff5470;--bl:#4aa3ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.6 system-ui,Tahoma,sans-serif;padding-bottom:84px}
+header{padding:18px 16px 8px;display:flex;align-items:center;justify-content:space-between}
+h1{font-size:18px;margin:0}h1 small{display:block;color:var(--mu);font-weight:400;font-size:12px}
+.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0e1427;border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:5}
+.tabs button{flex:1;background:none;border:0;color:var(--mu);font:inherit;font-size:12px;padding:8px 2px;border-radius:10px}
+.tabs button.on{color:#fff;background:var(--card)}
+main{padding:8px 14px}
+section{display:none}section.on{display:block}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+.stat b{display:block;font-size:24px}.stat span{color:var(--mu);font-size:12px}
+h2{font-size:14px;margin:14px 2px 8px;color:var(--mu);font-weight:600}
+.bars{display:flex;align-items:flex-end;gap:4px;height:90px}
+.bars div{flex:1;background:linear-gradient(var(--ac),#ff9a3c);border-radius:4px 4px 0 0;min-height:2px;position:relative}
+.bars div i{position:absolute;top:-16px;left:0;right:0;text-align:center;font-style:normal;font-size:10px;color:var(--mu)}
+.axis{display:flex;gap:4px;margin-top:4px}.axis span{flex:1;text-align:center;font-size:9px;color:var(--mu)}
+input,textarea,select{width:100%;background:#0b1020;border:1px solid var(--line);border-radius:10px;color:var(--tx);font:inherit;padding:10px;margin-bottom:8px}
+textarea{min-height:100px}
+button.b{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600}
+button.b.g{background:#222b48}button.b.r{background:var(--bad)}button.b.s{padding:6px 10px;font-size:12px}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row .fit{flex:none}
+.user{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.user:last-child{border:0}.user small{color:var(--mu);display:block}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;background:#222b48;color:var(--mu)}
+.tag.ok{background:#12301f;color:var(--ok)}.tag.bad{background:#3a1520;color:var(--bad)}
+.bar{height:8px;background:#0b1020;border-radius:9px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--ok)}
+#toast{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#fff;color:#111;padding:8px 16px;border-radius:99px;font-weight:600;display:none;z-index:9}
+.deny{padding:40px 20px;text-align:center;color:var(--mu)}
+</style>
+</head>
+<body>
+<div id="toast"></div>
+<header><h1>پنل مدیریت<small>خط‌ونشان</small></h1><button class="b g s" onclick="load()">به‌روزرسانی</button></header>
+<main id="app"><div class="deny">در حال بارگذاری…</div></main>
+<nav class="tabs" id="tabs" hidden>
+<button data-t="home" class="on">نمای کلی</button><button data-t="users">کاربران</button>
+<button data-t="matches">مسابقه‌ها</button><button data-t="tools">ابزارها</button></nav>
+<script>
+const tg=window.Telegram&&Telegram.WebApp;tg&&(tg.ready(),tg.expand());
+let D=null,tab="home";
+const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fa=n=>Number(n).toLocaleString("fa-IR");
+function toast(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",2400)}
+async function api(body){
+  try{const r=await fetch("/adminapi",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg?tg.initData:"",...body})});
+    const j=await r.json();if(!r.ok||j.error){toast(j.error||"خطا");return r.ok?j:null}return j}
+  catch(e){toast("اتصال برقرار نشد");return null}}
+function dur(s){if(s==null)return"";const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${fa(h)} ساعت و ${fa(m)} دقیقه`:`${fa(m)} دقیقه`}
+async function load(){const j=await api({action:"overview"});if(!j){$("#app").innerHTML='<div class="deny">دسترسی ندارید یا اتصال برقرار نیست.</div>';return}
+  D=j;$("#tabs").hidden=false;draw()}
+async function act(body,msg){const j=await api(body);if(j){if(j.users===undefined||typeof j.users==="number")D=j;if(j.note||msg)toast(j.note||msg);draw()}return j}
+function draw(){
+  const m=D.matches.map(x=>`<div class="card"><div class="row"><b>${x.title}</b><span class="fit tag ${x.running?"ok":""}">${x.running?"در جریان":x.winner?"تمام شد":"منتظر"}</span></div>
+   <div style="color:var(--mu);margin-top:4px">بازیکن انسانی: ${fa(x.players)}${x.left!=null?` · ${dur(x.left)} مانده`:""}${x.winner?` · برنده: ${esc(x.winner)}`:""}</div>
+   ${x.running?`<button class="b r s" style="margin-top:10px" onclick="if(confirm('مسابقه همین الان تمام شود؟'))act({action:'endmatch',which:'${x.key}'})">پایان زودهنگام</button>`:""}</div>`).join("");
+  const mx=Math.max(1,...D.growth.map(g=>g[1]));
+  const home=`<div class="grid">
+   <div class="card stat"><b>${fa(D.users)}</b><span>کل کاربران</span></div>
+   <div class="card stat"><b>${fa(D.active_1d)}</b><span>فعال ۲۴ ساعت</span></div>
+   <div class="card stat"><b>${fa(D.active_7d)}</b><span>فعال ۷ روز</span></div>
+   <div class="card stat"><b>${fa(D.new_1d)}</b><span>کاربر تازه امروز</span></div>
+   <div class="card stat"><b>${fa(D.gems)}</b><span>جم در گردش</span></div>
+   <div class="card stat"><b>${fa(D.solo)}</b><span>تمرین فعال</span></div></div>
+   <h2>رشد کاربران، ۱۴ روز اخیر</h2><div class="card"><div class="bars">${D.growth.map(g=>`<div style="height:${g[1]/mx*100}%"><i>${g[1]?fa(g[1]):""}</i></div>`).join("")}</div>
+   <div class="axis">${D.growth.map(g=>`<span>${g[0].slice(3)}</span>`).join("")}</div></div>
+   <h2>برترین‌های لیگ</h2><div class="card">${D.top.map((t,i)=>`<div class="user"><span>${fa(i+1)}. ${esc(t[0]||t[1])}</span><span class="tag">${fa(t[1])}</span></div>`).join("")||'<span style="color:var(--mu)">هنوز کسی امتیاز ندارد</span>'}</div>`;
+  const users=`<div class="row"><input id="q" placeholder="جستجو: شناسه، نام یا نام‌کاربری" onkeydown="if(event.key==='Enter')find()"><button class="b fit" onclick="find()">جستجو</button></div><div class="card" id="ul"></div>`;
+  const matches=m+`<h2>برندگان جایزه</h2><div class="card">${D.winners.map((w,i)=>`<div class="user"><div>${esc(w.country)}<small>${esc(w.id)}${w.username?" · @"+esc(w.username):""}</small></div>
+    <button class="b s ${w.paid?"g":""}" onclick="act({action:'paid',index:${w.i}})">${w.paid?"پرداخت شد":"علامت پرداخت"}</button></div>`).join("")||'<span style="color:var(--mu)">هنوز برنده‌ای ثبت نشده</span>'}</div>`;
+  const r=D.rate,tools=`<h2>پیام همگانی</h2><div class="card"><textarea id="bc" placeholder="متن پیام برای همه کاربران"></textarea>
+   <button class="b" onclick="const t=$('#bc').value.trim();if(t&&confirm('ارسال برای همه؟'))act({action:'broadcast',text:t}).then(()=>$('#bc').value='')">ارسال</button></div>
+   <h2>قیمت دلار جایزه</h2><div class="card"><div style="margin-bottom:8px">${r&&r.toman?`جایزه ${fa(r.usd)} دلاری = <b>${fa(r.toman)}</b> تومان`:"قیمت تازه‌ای ثبت نشده"}</div>
+   <div class="row"><input id="rv" inputmode="numeric" placeholder="قیمت دستی (تومان)"><button class="b fit" onclick="act({action:'rate',value:$('#rv').value})">ثبت</button><button class="b g fit" onclick="act({action:'rate',value:'auto'})">خودکار</button></div></div>
+   <h2>عضویت اجباری</h2><div class="card">${D.force.map(c=>`<div class="user"><div>${esc(c.title)}<small>${esc(c.link)}</small></div><button class="b r s" onclick="act({action:'force_remove',chat:'${c.id}'})">حذف</button></div>`).join("")||'<span style="color:var(--mu)">خاموش است</span>'}
+   <input id="fc" placeholder="@کانال یا شناسه عددی" style="margin-top:10px"><input id="fl" placeholder="لینک دعوت (فقط برای چت خصوصی)">
+   <button class="b" onclick="act({action:'force_add',chat:$('#fc').value,link:$('#fl').value})">افزودن</button></div>
+   <h2>پشتیبان</h2><div class="card"><button class="b g" onclick="act({action:'backup'})">فرستادن فایل پشتیبان به چت بات</button></div>`;
+  $("#app").innerHTML=`<section class="${tab=="home"?"on":""}">${home}</section><section class="${tab=="users"?"on":""}">${users}</section><section class="${tab=="matches"?"on":""}">${matches}</section><section class="${tab=="tools"?"on":""}">${tools}</section>`;
+  if(tab=="users")find(true)}
+let lastQ="";
+async function find(keep){const q=$("#q");if(!keep)lastQ=q.value;else q.value=lastQ;const j=await api({action:"users",q:lastQ});if(!j)return;
+  $("#ul").innerHTML=j.users.map(u=>`<div class="user"><div>${esc(u.name||"بدون نام")} ${u.banned?'<span class="tag bad">مسدود</span>':""}<small>${u.id}${u.username?" · @"+esc(u.username):""} · ${fa(u.gems)} جم · ${fa(u.points)} امتیاز · ${u.last<3600?"آنلاین":dur(u.last)+" پیش"}</small></div>
+   <div class="row fit" style="gap:6px"><button class="b g s" onclick="gem('${u.id}')">جم</button>${u.banned?`<button class="b s" onclick="act({action:'unban',id:'${u.id}'})">آزاد</button>`:`<button class="b r s" onclick="if(confirm('مسدود شود؟'))act({action:'ban',id:'${u.id}'})">مسدود</button>`}</div></div>`).join("")||'<span style="color:var(--mu)">کاربری پیدا نشد</span>'}
+function gem(id){const n=parseInt(prompt("تعداد جم (برای کسر منفی بنویس)","10"));if(n)act({action:"gems",id,n})}
+$("#tabs").onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b===e.target));draw()};
+load();
+</script>
+</body></html>
