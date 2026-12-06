@@ -75,11 +75,14 @@ function draw(){
    <div class="axis">${D.growth.map(g=>`<span>${g[0].slice(3)}</span>`).join("")}</div></div>
    <h2>برترین‌های لیگ</h2><div class="card">${D.top.map((t,i)=>`<div class="user"><span>${fa(i+1)}. ${esc(t[0]||t[1])}</span><span class="tag">${fa(t[1])}</span></div>`).join("")||'<span style="color:var(--mu)">هنوز کسی امتیاز ندارد</span>'}</div>`;
   const users=`<div class="row"><input id="q" placeholder="جستجو: شناسه، نام یا نام‌کاربری" onkeydown="if(event.key==='Enter')find()"><button class="b fit" onclick="find()">جستجو</button></div><div class="card" id="ul"></div>`;
-  const matches=m+`<h2>برندگان جایزه</h2><div class="card">${D.winners.map((w,i)=>`<div class="user"><div>${esc(w.country)}<small>${esc(w.id)}${w.username?" · @"+esc(w.username):""}</small></div>
+  const matches=m+`<h2>برندگان جایزه</h2><div class="card">${D.winners.map((w,i)=>`<div class="user"><div>${esc(w.country)}${w.place?` · نفر ${fa(w.place)}`:""}${w.usd?` · ${w.usd} دلار`:""}<small>${esc(w.id)}${w.username?" · @"+esc(w.username):""}</small></div>
     <button class="b s ${w.paid?"g":""}" onclick="act({action:'paid',index:${w.i}})">${w.paid?"پرداخت شد":"علامت پرداخت"}</button></div>`).join("")||'<span style="color:var(--mu)">هنوز برنده‌ای ثبت نشده</span>'}</div>`;
   const r=D.rate,tools=`<h2>پیام همگانی</h2><div class="card"><textarea id="bc" placeholder="متن پیام برای همه کاربران"></textarea>
    <button class="b" onclick="const t=$('#bc').value.trim();if(t&&confirm('ارسال برای همه؟'))act({action:'broadcast',text:t}).then(()=>$('#bc').value='')">ارسال</button></div>
-   <h2>قیمت دلار جایزه</h2><div class="card"><div style="margin-bottom:8px">${r&&r.toman?`جایزه ${fa(r.usd)} دلاری = <b>${fa(r.toman)}</b> تومان`:"قیمت تازه‌ای ثبت نشده"}</div>
+   <h2>جایزه مسابقه ۲۴ ساعته (دلار)</h2><div class="card"><div style="color:var(--mu);margin-bottom:8px">برای هر نفر مبلغ بنویس؛ صفر یعنی جایزه ندارد.</div>
+   <div class="row"><input id="p1" inputmode="decimal" value="${D.prizes[0]}" placeholder="نفر اول"><input id="p2" inputmode="decimal" value="${D.prizes[1]}" placeholder="نفر دوم"><input id="p3" inputmode="decimal" value="${D.prizes[2]}" placeholder="نفر سوم"></div>
+   <button class="b" onclick="act({action:'prizes',values:[$('#p1').value,$('#p2').value,$('#p3').value]})">ذخیره جایزه‌ها</button></div>
+   <h2>قیمت دلار جایزه</h2><div class="card"><div style="margin-bottom:8px">${r&&r.toman?`جایزه نفر اول = <b>${fa(r.toman)}</b> تومان`:"قیمت تازه‌ای ثبت نشده"}</div>
    <div class="row"><input id="rv" inputmode="numeric" placeholder="قیمت دستی (تومان)"><button class="b fit" onclick="act({action:'rate',value:$('#rv').value})">ثبت</button><button class="b g fit" onclick="act({action:'rate',value:'auto'})">خودکار</button></div></div>
    <h2>عضویت اجباری</h2><div class="card">${D.force.map(c=>`<div class="user"><div>${esc(c.title)}<small>${esc(c.link)}</small></div><button class="b r s" onclick="act({action:'force_remove',chat:'${c.id}'})">حذف</button></div>`).join("")||'<span style="color:var(--mu)">خاموش است</span>'}
    <input id="fc" placeholder="@کانال یا شناسه عددی" style="margin-top:10px"><input id="fl" placeholder="لینک دعوت (فقط برای چت خصوصی)">
