@@ -12,7 +12,7 @@ JOIN_WINDOW = 60            # مهلت ورود به مسابقه سریع
 # حالت‌ها: (طول مسابقه، ضریب کندی). همه زمان‌های پایین در ضریب ضرب می‌شوند.
 SPEED = {"solo": (15 * 60, 1.0),         # تمرین با ربات
          "quick": (10 * 60, 0.65),       # آنلاین سریع، بدون جایزه
-         "online": (24 * 3600, 40)}      # آنلاین ۲۴ ساعته جایزه‌دار
+         "online": (24 * 3600, 5)}      # آنلاین ۲۴ ساعته جایزه‌دار
 TICK = 3                    # تولید سرباز و پول
 ROUND = 1                   # دور نبرد
 SHIELD = 45
@@ -175,7 +175,7 @@ def add_player(s, uid, name, cell, now, bot=False):
     log = s["players"].get(uid, {}).get("log", [])
     s["cells"][str(cell)] = uid
     s["players"][uid] = {"name": name, "money": START_MONEY, "soldiers": 0, "shield": now + (SHIELD if bot else 2 * SHIELD) * pace(s),
-                         "updated": now, "inbox": [], "log": log, "bot": bot}
+                         "updated": now, "inbox": [], "log": log, "bot": bot, "ci": len(s["players"])}
 
 
 def add_bots(s, now):
@@ -308,7 +308,9 @@ def plan(s, uid, cell, kind):
         src = cell if cell in mine else next((c for c in NEAR[cell] if c in mine), None)
         if src is None:
             raise GameError("حمله زمینی فقط از مرز مشترک")
-        return src, [list(TILES[src]), list(TILES[cell])]
+        start = min(POINTS[src], key=lambda p: angle(p, TILES[cell]))   # لبه خاک خودمان، رو به دشمن
+        end = min(POINTS[cell], key=lambda p: angle(p, start))          # لبه خاک دشمن، رو به ما
+        return src, [list(start), list(end)]
     need, label = {"sea": ("port", "بندر"), "air": ("airbase", "پایگاه هوایی")}.get(kind, ("silo", "سکوی موشک"))
     if kind == "sea" and not COAST[cell]:
         raise GameError("این سرزمین ساحل ندارد")
@@ -339,7 +341,7 @@ def target_of(s, uid, cell):
     return part["uid"]
 
 
-def attack(s, uid, cell, n, kind, now):
+def attack(s, uid, cell, n, kind, now, lon=None, lat=None):
     running(s, now)
     p = player(s, uid)
     check_cell(cell)
@@ -352,6 +354,8 @@ def attack(s, uid, cell, n, kind, now):
         raise GameError(f"هر پرواز حداکثر {AIR_CAPACITY} سرباز")
     check_target(s, uid, owner, now)
     src, route = plan(s, uid, cell, kind)
+    if kind == "air" and lon is not None and contains(cell, lon, lat):   # بازیکن محل فرود را انتخاب می‌کند
+        route[-1] = [round(lon, 2), round(lat, 2)]
     cost, travel = ATTACKS[kind]
     travel *= pace(s)
     pay(p, cost)
@@ -468,7 +472,7 @@ def arrive(s, m, now):
         d = s["players"][enemy]
         take, local = min(d["soldiers"], max(100, d["soldiers"] // (len(holds(s, enemy)) + 1))), MILITIA
     else:
-        enemy, entry = owner, m["route"][-2] if m["kind"] == "sea" else list(TILES[m["src"]])
+        enemy, entry = owner, m["route"][-2] if m["kind"] == "sea" else m["route"][-1]
         take, local = guard(s, cell)
         if part and part["uid"] == uid:
             entry, k0 = part["entry"], part["k"]
@@ -482,7 +486,7 @@ def arrive(s, m, now):
         tell(s, enemy, "نبرد در خاک تو شروع شد. نیروی کمکی بفرست.")
     s["battles"].append({"from": uid, "owner": enemy, "src": m["src"], "cell": cell, "a": m["n"], "d": take + local,
                          "local": local, "a0": m["n"], "d0": take, "start": take + local, "k0": k0, "entry": list(entry),
-                         "reclaim": reclaim, "next": now + ROUND * pace(s)})
+                         "reclaim": reclaim, "next": now})   # نبرد از همان لحظه ورود شروع می‌شود
 
 
 def advance(s, b):
@@ -505,7 +509,7 @@ def advance(s, b):
 
 def fight(s, b, now):
     """یک دور نبرد. کشته‌ها از بین می‌روند؛ مدافع کمی برتری دارد."""
-    hit_d = max(6, math.ceil(b["a"] * 0.07))
+    hit_d = min(max(6, math.ceil(b["a"] * 0.07)), max(6, math.ceil(b["start"] / 10)))  # حداقل حدود ۱۰ دور؛ پیشروی دیده شود
     hit_a = max(6, math.ceil(b["d"] * 0.08))
     b["a"], b["d"] = max(0, b["a"] - hit_a), max(0, b["d"] - hit_d)
     b["next"] = now + ROUND * pace(s)
@@ -523,9 +527,10 @@ def fight(s, b, now):
         tell(s, uid, f"پیروزی! یک سرزمین فتح شد و {joined} اسیر به ارتشت پیوستند.")
         tell(s, owner, f"{s['players'][uid]['name']} یک سرزمین تو را فتح کرد.")
         if s["treasure"] and s["treasure"]["cell"] == cell:
-            s["players"][uid]["money"] += TREASURE
+            prize = s["treasure"].get("amount", TREASURE)
+            s["players"][uid]["money"] += prize
             s["treasure"] = None
-            tell(s, uid, "گنج را به دست آوردی: ۵ میلیارد دلار.")
+            tell(s, uid, f"گنج را به دست آوردی: {prize} میلیون دلار.")
     else:
         end_defense(s, b)
         joined = b["a0"] * PRISONERS // 100
@@ -666,7 +671,7 @@ def bots_step(s, now):
 
 def spawn_treasure(s):
     free = [c for c in range(len(TILES)) if str(c) not in s["cells"]] or list(range(len(TILES)))
-    s["treasure"] = {"cell": random.choice(free)}
+    s["treasure"] = {"cell": random.choice(free), "amount": random.randrange(1500, 9001, 500)}
 
 
 def ranking(s):
@@ -717,7 +722,7 @@ def resolve(s, now):
             s["next_bot"] = at + BOT_STEP * pace(s)
             bots_step(s, at)
         else:
-            s["next_treasure"] = at + TREASURE_EVERY * pace(s)
+            s["next_treasure"] = at + TREASURE_EVERY * pace(s) * random.uniform(.5, 1.7)
             spawn_treasure(s)
     if now >= s["end"]:
         for uid in list(s["players"]):
@@ -733,7 +738,7 @@ def view(s, uid, now):
     sizes = {i: land(s, i) for i in s["players"]}
     near = {n for c in holds(s, uid) for n in NEAR[c]} | set(holds(s, uid))
     public = {i: {"name": p["name"], "size": sizes[i], "percent": percent(s, i),
-                  "soldiers": p["soldiers"], "bot": p["bot"], "shield": p["shield"] > now,
+                  "soldiers": p["soldiers"], "bot": p["bot"], "ci": p.get("ci", 0), "shield": p["shield"] > now,
                   "friend": pair(uid, i) in s["friends"], "offered": [i, uid] in s["offers"],
                   "asked": [uid, i] in s["offers"]} for i, p in s["players"].items() if sizes[i] or i == s["winner"]}
     return {
@@ -743,7 +748,8 @@ def view(s, uid, now):
         "ranking": ranking(s)[:10],
         "my": {"name": me["name"], "money": me["money"], "soldiers": me["soldiers"], **economy(s, uid),
                "lands": len(mine), "percent": percent(s, uid),
-               "rank": 1 + sum(v > len(mine) for v in sizes.values()),
+               "rank": (ranking(s).index(uid) + 1) if uid in ranking(s) else len(s["players"]),
+               "away": sum(m["n"] for m in s["marches"] if m["from"] == uid) + sum(b["a"] for b in s["battles"] if b["from"] == uid),
                "has": {k: len(owned(s, uid, k)) for k in BUILDINGS}} if me and alive else None,
         "rules": {"buildings": BUILDINGS, "attacks": {k: v[0] for k, v in ATTACKS.items()},
                   "strikes": {k: v[0] for k, v in STRIKES.items()}, "blast": {k: v[2] for k, v in STRIKES.items()},
