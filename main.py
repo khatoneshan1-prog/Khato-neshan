@@ -40,18 +40,19 @@ RATE_FALLBACK = ["https://alanchand.com/"]
 saved = {}             # آخرین نسخه ذخیره‌شده هر کلید
 LINE = "──────────────"
 WELCOME = (
-    "<b>خط‌ونشان</b>  •  نبرد قلمرو روی کره زمین\n" + LINE + "\n\n"
-    "• کشورت را روی نقشه واقعی جهان بگیر و زیرساخت بساز\n"
-    "• با ربات‌ها تمرین کن یا در مسابقه آنلاین رقابت کن\n"
-    "• مسابقه ۲۴ ساعته: <b>جایزه ۱ دلار</b> برای نفر اول\n"
-    "• هر روز وارد شو و جم رایگان بگیر\n\n"
-    "<i>برای شروع، دکمه پایین را بزن.</i>"
+    "⚔️ <b>𓆩 خط‌ونشان 𓆪</b>\n┈┈┈┈┈┈┈┈┈┈\n"
+    "🌍 نبرد قلمرو روی کره زمین\n\n"
+    "⌖ تصاحب کشور و ساخت زیرساخت\n"
+    "⚙️ تمرین با ربات‌ها و رقابت آنلاین\n"
+    "🏆 مسابقه ۲۴ ساعته با جایزه دلاری\n"
+    "💎 دریافت جم رایگان روزانه\n\n"
+    "┈┈┈┈┈┈┈┈┈┈\n⚔️ برای شروع، دکمه زیر را بزن."
 )
 HELP = (
     "<b>راهنمای خط‌ونشان</b>\n" + LINE + "\n\n"
     "<b>حالت‌های بازی</b>\n"
     "• تمرین با ربات: ۱۵ دقیقه، هر وقت خواستی\n"
-    "• مسابقه سریع آنلاین: ۱۰ دقیقه، بدون جایزه\n"
+    "• مسابقه سریع آنلاین: ۱۵ دقیقه، بدون جایزه\n"
     "• مسابقه ۲۴ ساعته: جایزه ۱ دلار برای نفر اول، ورود وسط بازی آزاد\n\n"
     "<b>پایه‌های بازی</b>\n"
     "• زیرساخت: نوعش را انتخاب کن و جایش را روی خاک خودت لمس کن\n"
@@ -62,22 +63,20 @@ HELP = (
     "<b>جم و لیگ</b>\n"
     "• ورود روزانه و دعوت دوست جم می‌دهد\n"
     "• با جم، طرح و رنگ ویژه برای کشورت می‌خری و سپر فعال می‌کنی\n"
-    "• نتیجه هر مسابقه امتیاز لیگ می‌دهد\n\n"
+    "• نتیجه هر مسابقه کاپ می‌دهد\n\n"
     "/profile حساب من   ·   /invite دعوت دوست"
 )
-WELCOME_EN = ("<b>Khat-o-Neshan</b>  •  Territory war on planet Earth\n" + LINE + "\n\n"
-              "• Claim a country on a real world map and build\n"
-              "• Practise against bots or compete online\n"
-              "• 24h match: <b>$1 prize</b> for first place\n"
-              "• Log in daily for free gems\n\n<i>Tap the button below to start.</i>")
+WELCOME_EN = ("⚔️ <b>𓆩 Khat-o-Neshan 𓆪</b>\n┈┈┈┈┈┈┈┈┈┈\n🌍 Territory war on planet Earth\n\n"
+              "⌖ Claim a country and build infrastructure\n⚙️ Practise vs bots or compete online\n"
+              "🏆 24h match with a dollar prize\n💎 Free daily gems\n\n┈┈┈┈┈┈┈┈┈┈\n⚔️ Tap the button below to start.")
 HELP_EN = ("<b>How to play</b>\n" + LINE + "\n\n"
-           "<b>Modes</b>\n• Practice vs bots: 15 min, anytime\n• Quick online: 10 min, no prize\n"
+           "<b>Modes</b>\n• Practice vs bots: 15 min, anytime\n• Quick online: 15 min, no prize\n"
            "• 24h match: $1 prize for first place, join anytime\n\n"
            "<b>Basics</b>\n• Building: pick a type, place it on your land\n• Attack by land, sea (port) or air (airbase)\n"
            "• Missiles and nukes scorch the ground\n• Alliances open exports, betrayal is always possible\n"
            "• Winner: most land at the end\n\n"
            "<b>Gems and leagues</b>\n• Daily login and invites earn gems\n• Spend them on patterns, colours and shields\n"
-           "• Every match earns league points\n\n/profile my account   ·   /invite invite a friend")
+           "• Every match earns trophies\n\n/profile my account   ·   /invite invite a friend")
 
 
 def keyboard(lang, admin=False, room=None):
@@ -163,12 +162,12 @@ async def profile_card(m: Message):
     en, points = lang_of(uid) == "en", info.get("points", 0)
     league = (["Bronze", "Silver", "Gold", "Diamond", "Legend"] if en else ["برنز", "نقره", "طلا", "الماس", "افسانه"])[league_of(points)]
     need = next((n for n in LEAGUES if n > points), None)
-    rows = ([f"<b>Your account</b>\n{LINE}", f"• Gems: <b>{info.get('gems', 0)}</b>", f"• League: <b>{league}</b> · {points} points",
+    rows = ([f"<b>Your account</b>\n{LINE}", f"• Gems: <b>{info.get('gems', 0)}</b>", f"• League: <b>{league}</b> · {points} trophies",
              f"• Wins: {info.get('wins', 0)} · Login streak: {info.get('streak', 0)} days", f"• Invites: {info.get('refs', 0)}"] if en else
-            [f"<b>حساب من</b>\n{LINE}", f"• جم: <b>{info.get('gems', 0)}</b>", f"• لیگ: <b>{league}</b> · {points} امتیاز",
+            [f"<b>حساب من</b>\n{LINE}", f"• جم: <b>{info.get('gems', 0)}</b>", f"• لیگ: <b>{league}</b> · {points} کاپ",
              f"• برد: {info.get('wins', 0)} · ورود پیاپی: {info.get('streak', 0)} روز", f"• دعوت موفق: {info.get('refs', 0)}"])
     if need:
-        rows.append(f"• {need - points} points to the next league" if en else f"• {need - points} امتیاز تا لیگ بعدی")
+        rows.append(f"• {need - points} trophies to the next league" if en else f"• {need - points} کاپ تا لیگ بعدی")
     await m.answer("\n".join(rows), reply_markup=keyboard(lang_of(uid)), parse_mode="HTML")
 
 
@@ -552,12 +551,14 @@ ACTIONS = ("view", "join", "build", "attack", "strike", "reinforce", "retreat", 
 LEAGUES = [0, 100, 300, 700, 1500]                      # برنز، نقره، طلا، الماس، افسانه
 POINTS = [30, 20, 12, 8, 8, 8, 8, 8, 8, 8]              # امتیاز رتبه‌های ۱ تا ۱۰؛ بقیه ۲
 SHOP = {"pat_stripes": 15, "pat_dots": 15, "pat_grid": 20, "pat_waves": 20, "pat_chevron": 25, "pat_stars": 30,
+        "pat_hex": 30, "pat_diamond": 30, "pat_zigzag": 25,
         "col_gold": 12, "col_crimson": 12, "col_emerald": 12, "col_violet": 12, "col_cyan": 12, "col_rose": 12,
-        "glow_neon": 40, "glow_fire": 40, "glow_gold": 40, "glow_royal": 40,
-        "crest_crown": 35, "crest_star": 35, "crest_flame": 35, "crest_skull": 35,
-        "trail_blue": 30, "trail_green": 30, "trail_gold": 30, "trail_pink": 30}
-PACKS = {"g100": (100, 50), "g300": (300, 140), "g700": (700, 300), "g1600": (1600, 650)}   # جم و بهای آن به ستاره تلگرام
-REF_GEMS, REF_FRIEND_GEMS, REF_LIMIT = 5, 3, 30
+        "glow_neon": 40, "glow_fire": 40, "glow_gold": 40, "glow_royal": 40, "glow_emerald": 45, "glow_ice": 45, "glow_crimson": 45,
+        "crest_crown": 35, "crest_star": 35, "crest_flame": 35, "crest_skull": 35, "crest_diamond": 50, "crest_bolt": 40,
+        "trail_blue": 30, "trail_green": 30, "trail_gold": 30, "trail_pink": 30, "trail_ice": 40, "trail_violet": 40, "trail_inferno": 55}
+PACKS = {"g10": (10, 8), "g30": (30, 20), "g100": (100, 60), "g300": (300, 160), "g700": (700, 330)}   # جم و بهای آن به ستاره تلگرام
+REF_GEMS, REF_FRIEND_GEMS, REF_LIMIT = 3, 2, 30
+NICK_COST = 20      # بار دوم به بعد تغییر نام جم می‌خواهد
 top_cache = [0, []]
 
 
@@ -570,12 +571,12 @@ def tehran_day(now):
 
 
 def claim_daily(info, now):
-    """پاداش ورود روزانه: ۱ جم، و ۳ جم بیشتر در هر روز هفتم پیاپی."""
+    """پاداش ورود روزانه: فقط ۱ جم."""
     today = tehran_day(now)
     if info.get("daily") == today:
         return 0
     info["streak"] = info.get("streak", 0) + 1 if info.get("daily") == tehran_day(now - 86400) else 1
-    gain = 1 + (3 if info["streak"] % 7 == 0 else 0)
+    gain = 1
     info["gems"] = info.get("gems", 0) + gain
     info["daily"] = today
     return gain
@@ -597,14 +598,22 @@ def settle(s):
         points = (POINTS[rank - 1] if rank <= len(POINTS) else 2) * big
         gems = 0
         if rank == 1:
-            gems = 20 if big == 2 else 5
+            gems = 10 if big == 2 else 2
             info["wins"] = info.get("wins", 0) + 1
         elif rank <= 3:
-            gems = 8 if big == 2 else 2
+            gems = 4 if big == 2 else 0
         info["points"] = info.get("points", 0) + points
         info["gems"] = info.get("gems", 0) + gems
-        notes.append((uid, f"مسابقه تمام شد. رتبه تو: {rank}، {points} امتیاز و {gems} جم گرفتی."))
+        s.setdefault("earned", {})[uid] = [rank, points, gems]
+        notes.append((uid, f"مسابقه تمام شد. رتبه تو: {rank}، {points} کاپ و {gems} جم گرفتی."))
     return notes
+
+
+def drain_gems(s):
+    """جم‌هایی که از گنج به دست آمده به حساب بازیکن می‌رود."""
+    for uid, n in s.pop("gem_drops", []):
+        if uid in meta["users"]:
+            meta["users"][uid]["gems"] = meta["users"][uid].get("gems", 0) + n
 
 
 def pay_referral(uid):
@@ -711,6 +720,13 @@ async def report_button(c):
     await c.answer(result)
 
 
+def log_name(uid, info, old):
+    """هر نام‌گذاری و تغییر نام برای بررسی ادمین ثبت می‌شود."""
+    meta.setdefault("namelog", []).append({"id": uid, "old": old, "new": info["nick"], "username": info.get("username", ""),
+                                           "tg": info.get("tg", ""), "at": int(time.time())})
+    del meta["namelog"][:-300]
+
+
 def claim_nick(uid, info, name):
     """نام بازی یک‌بار انتخاب می‌شود؛ نباید فحش یا تکراری باشد."""
     name = " ".join(str(name).split())[:20]
@@ -739,7 +755,9 @@ async def profile_api(request: web.Request):
     if uid in meta["banned"]:
         return web.json_response({"error": i18n.text("دسترسی تو مسدود شده است", lang)}, status=403)
     gaps = await missing_channels(uid)
-    if gaps:
+    # نام بازی همان ورود اول پرسیده می‌شود، پیش از صفحه عضویت اجباری
+    naming = bool(gaps) and not meta["users"].get(uid, {}).get("nick") and action in ("view", "rename")
+    if gaps and not naming:
         return web.json_response({"error": i18n.text("اول در کانال‌های زیر عضو شو", lang), "join": gaps}, status=403)
     username = (await bot.me()).username
     async with lock:
@@ -747,7 +765,8 @@ async def profile_api(request: web.Request):
         info = meta["users"].setdefault(uid, {"first": now, "last": now})
         info["last"], info["lang"], info["username"] = int(now), lang, user.get("username", "")
         info["name"] = info.get("nick") or user.get("first_name", "")
-        claimed, error, invoice = claim_daily(info, now), None, None
+        info["tg"] = user.get("first_name", "")
+        claimed, error, invoice = (0 if naming else claim_daily(info, now)), None, None
         owned, skin = info.setdefault("owned", []), info.setdefault("skin", {})
         if action == "buy":
             if item not in SHOP:
@@ -773,8 +792,17 @@ async def profile_api(request: web.Request):
                     print("invoice failed:", e)
                     error = "پرداخت الان در دسترس نیست"
         elif action == "rename":
+            first = not info.get("nick")
+            cost = 0 if first or info.get("renames", 0) < 1 else NICK_COST   # یک‌بار رایگان، بعد با جم
+            old = info.get("nick", "")
             try:
+                if cost and info.get("gems", 0) < cost:
+                    raise game.GameError(f"برای تغییر دوباره نام {NICK_COST} جم لازم است")
                 claim_nick(uid, info, item)
+                info["gems"] = info.get("gems", 0) - cost
+                if not first:
+                    info["renames"] = info.get("renames", 0) + 1
+                log_name(uid, info, old)
             except game.GameError as e:
                 error = str(e)
         elif action == "equip":
@@ -789,7 +817,8 @@ async def profile_api(request: web.Request):
                 "next": next((n for n in LEAGUES if n > points), None), "owned": owned, "skin": skin, "refs": info.get("refs", 0),
                 "wins": info.get("wins", 0), "shop": SHOP, "packs": PACKS, "invoice": invoice if action == "gems" and not error else None, "claimed": claimed, "nick": info.get("nick", ""),
                 "rank": 1 + sum(r[0] > points for r in rows) if points else None,
-                "top": [[r[1], r[0], league_of(r[0])] for r in rows[:10]],
+                "top": [[r[1], r[0], league_of(r[0]), now - meta["users"][r[2]].get("last", 0) < 90, r[2] == uid] for r in rows[:30]],
+                "rename_cost": 0 if not info.get("nick") or info.get("renames", 0) < 1 else NICK_COST,
                 "link": f"https://t.me/{username}?start=ref_{uid}", "ref_gems": REF_GEMS}
     if action == "buy" and not error:
         await save()
@@ -876,6 +905,7 @@ async def api(request: web.Request):
             if mode == "online":
                 game.schedule_nightly(s, now)
         game.resolve(s, now)
+        drain_gems(s)
         settled = settle(s)
         error = None
         paid = None
@@ -904,6 +934,7 @@ async def api(request: web.Request):
                     else:
                         claim_nick(uid, info, a["name"])
                         a["name"] = info["nick"]
+                        log_name(uid, info, "")
                 apply(s, uid, action, a, now)
             if action == "join":
                 paid = pay_referral(uid)
@@ -934,6 +965,8 @@ async def api(request: web.Request):
             result["link"] = f"https://t.me/{BOT_NAME}?start=room_{s['code']}"
         if not error:
             result["gems"] = info.get("gems", 0)
+            if s.get("earned", {}).get(uid):
+                result["earned"] = s["earned"][uid]
             result["skins"] = {i: meta["users"][i]["skin"] for i in result["players"] if meta["users"].get(i, {}).get("skin")}
     await record_prize()
     asyncio.create_task(notify(notes))
@@ -974,6 +1007,7 @@ def overview(now):
             "active_7d": sum(now - u.get("last", 0) < 7 * 86400 for u in users),
             "new_1d": sum(now - u.get("first", 0) < 86400 for u in users), "banned": len(meta["banned"]),
             "gems": sum(u.get("gems", 0) for u in users), "waiting": len(meta["waiting"]), "solo": len(solo),
+            "namelog": list(reversed(meta.get("namelog", [])[-30:])),
             "growth": [[tehran_day(now - 86400 * i)[5:], per_day.get(tehran_day(now - 86400 * i), 0)] for i in range(13, -1, -1)],
             "matches": [match("prize", "مسابقه ۲۴ ساعته", online), match("quick", "مسابقه سریع", quick)],
             "reports": [r for r in reversed(meta["reports"]) if r["status"] == "open"][:30], "rate": prize(), "prizes": (list(meta.get("prizes") or [1]) + [0, 0, 0])[:3], "force": meta["force"], "winners": [{**w, "i": i} for i, w in reversed(list(enumerate(meta["winners"]))[-30:])],
@@ -1110,6 +1144,7 @@ async def ticker():
                 notes = []
                 for s in (online, quick):
                     game.resolve(s, now)
+                    drain_gems(s)
                     notes += game.collect(s, now) + settle(s)
                 waiting = []
                 if quick["winner"] is not None and meta["waiting"]:
