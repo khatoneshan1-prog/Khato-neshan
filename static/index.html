@@ -26,6 +26,19 @@ small{color:var(--mut);font-size:11px}
 #sheet{bottom:66px;padding:11px;height:232px;overflow:auto}
 nav{bottom:7px;display:grid;grid-template-columns:repeat(5,1fr);padding:4px}
 button{font:inherit;color:inherit;background:#1c2638;border:1px solid var(--line);border-radius:12px;padding:7px 4px;display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
+button{position:relative}button.off{opacity:.38}
+.info{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#2c3a55;color:#d7e6ff;font:italic 700 11px/16px Georgia,serif;text-align:center;font-style:italic}
+.warn{display:inline-block;width:15px;height:15px;border-radius:50%;background:#e23a46;color:#fff;font:800 11px/15px system-ui;text-align:center;margin-inline-start:4px;animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.45}}
+.pres{width:8px;height:8px;border-radius:50%;background:#6b7280;flex:none}.pres.on{background:#35d07f;box-shadow:0 0 6px #35d07f}
+.badge{position:absolute;top:2px;right:calc(50% - 20px);min-width:9px;height:9px;border-radius:9px;background:#e23a46;box-shadow:0 0 0 2px #0f1626}
+#infocard{position:fixed;left:0;right:0;bottom:0;top:0;z-index:30;background:rgba(3,6,12,.55);display:flex;align-items:flex-end;justify-content:center;padding:16px}
+.infobox{background:#141c2e;border:1px solid var(--line);border-radius:16px;padding:16px;max-width:420px;width:100%;margin-bottom:76px;box-shadow:0 10px 40px #000a}
+.infobox b{font-size:15px;color:var(--acc)}.infobox p{margin:8px 0;line-height:1.9}
+.lcard{display:flex;align-items:center;gap:10px;padding:10px;margin:8px 0;border-radius:14px;background:linear-gradient(135deg,#18243b,#101828);border:1px solid var(--line)}
+.lcard small{display:block;color:var(--mut)}.gempill{display:flex;align-items:center;gap:5px;padding:5px 10px;border-radius:99px;background:#0b1220;border:1px solid var(--line)}
+.pack{display:flex;flex-direction:column;align-items:center;gap:4px}
+.sticky{position:sticky;top:-11px;z-index:3;background:#0f1626;padding:6px 0 4px;margin-top:-6px}.stickyb{position:sticky;bottom:-11px;background:#0f1626;padding:6px 0 2px}
 button:active{transform:scale(.97)}button:disabled{opacity:.35}
 nav button{background:none;border:0;flex-direction:column;gap:2px;color:var(--mut);padding:4px;font-size:11px}
 nav button.on{color:var(--acc)}
@@ -68,6 +81,8 @@ const fa = n => Number(n).toLocaleString(L('fa-IR', 'en-US'), {maximumFractionDi
 const money = m => m >= 1000 ? `${fa(Math.floor(m / 100) / 10)} ${L('میلیارد $', 'B$')}` : `${fa(m)} ${L('میلیون $', 'M$')}`;
 const circle = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0`;
 const ICONS = {
+  crown: 'M3 19h18M4 19 3 7l5 4 4-7 4 7 5-4-1 12', star: 'M12 3l2.700 5.800 6.300.700-4.700 4.300 1.300 6.200L12 17l-5.600 3 1.300-6.200L3 9.500l6.300-.700z',
+  flame: 'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 1.500 2 2 2 3.500 1-2 1-5 1-7.500z', skull: 'M12 3a8 8 0 0 0-8 8c0 3 1.500 4.500 3 5.500V20h3v-2h4v2h3v-3.500c1.500-1 3-2.500 3-5.500a8 8 0 0 0-8-8zM9 11.500v.5M15 11.500v.5',
   money: circle(12, 12, 9) + 'M15 9c-1-2-6-2-6 .5s6 2 6 4.500-5 2.500-6 .5M12 6v12',
   army: 'M12 3 4 6v6c0 5 3.500 8 8 9 4.500-1 8-4 8-9V6Z',
   land: circle(12, 12, 9) + 'M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
@@ -95,15 +110,34 @@ const KINDS = {barracks: ['سربازخانه', 'Barracks'], factory: ['کارخ
 const nameOf = k => L(...KINDS[k]);
 const PALETTE = ['#b5654a', '#5f7fa8', '#8a6a9e', '#b08d57', '#4f8a86', '#a85d70', '#7d8f69', '#6c6f9c', '#9c7a64', '#5c93a8', '#9a5f8a', '#6f8f8f'];
 let S, shapes, edges = [], mode = null, sel = null, placing = null, tab = 'map', amount = 200, countryName = '';
-let rot = 52, tilt = 25, zoom = 1, W, H, R, cx, cy, timer, touching = false, focused = false, lastTouch = 0, seenLog = null;
+const shown = new Map();  // پیشروی نمایش‌داده‌شده هر سرزمین، نرم به مقدار سرور نزدیک می‌شود
+const ZOOM0 = 1.7;
+let rot = 52, tilt = 25, zoom = 1.05, W, H, R, cx, cy, timer, touching = false, focused = false, lastTouch = 0, seenLog = null;
 const effects = new Map();
 let lastGeo = null, selScar = null, nextPoll = 0;
 const ghosts = new Map();
+let chatSeen = {all: null, ally: null}, unread = {all: 0, ally: 0}, offersN = 0;
+const resetChat = () => { chatSeen = {all: null, ally: null}; unread = {all: 0, ally: 0}; offersN = 0; };
 let P = null, mtab = 'home', chatCh = 'all', RP = null;  // پروفایل، تب منو، کانال چت، بازپخش
 const SWATCH = {col_gold: ['#e0b043', 'طلایی', 'Gold'], col_crimson: ['#c4283c', 'سرخ', 'Crimson'], col_emerald: ['#1fa36b', 'زمردی', 'Emerald'],
   col_violet: ['#8a4fd1', 'بنفش', 'Violet'], col_cyan: ['#18b6d6', 'فیروزه‌ای', 'Cyan'], col_rose: ['#e8648f', 'صورتی', 'Rose']};
 const PATS = {pat_stripes: ['راه‌راه', 'Stripes'], pat_dots: ['نقطه‌ای', 'Dots'], pat_grid: ['شبکه', 'Grid'], pat_waves: ['موج', 'Waves'],
   pat_chevron: ['شورون', 'Chevron'], pat_stars: ['ستاره', 'Stars']};
+const LCOL = [['#e9a46a', '#a85d2a'], ['#f1f5fb', '#8d99ad'], ['#ffe27a', '#d28a14'], ['#9ff0ff', '#2a8fe0'], ['#ff9ab8', '#c0245a']];
+const SVGNS = h => { const w = document.createElement('span'); w.style.cssText = 'display:inline-flex;flex:none;line-height:0'; w.innerHTML = h; return w; };
+function leagueLogo(i, size = 44) {   // سپر لیگ با ستاره‌های همان رده
+  const [a, b] = LCOL[i], id = 'lg' + i + size, stars = Array.from({length: i + 1}, (_, k) => {
+    const x = 24 + (k - i/2)*7.5, y = 24 - Math.abs(k - i/2)*1.2;
+    return `<path d="M${x} ${y - 3.4}l1 2.3 2.5.3-1.9 1.7.5 2.5-2.1-1.3-2.1 1.3.5-2.5-1.9-1.7 2.5-.3z" fill="#fff" opacity=".95"/>`; }).join('');
+  return SVGNS(`<svg width="${size}" height="${size}" viewBox="0 0 48 48"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
+    <path d="M24 3 42 9v14c0 11-7.500 18.500-18 22C13.500 41.500 6 34 6 23V9z" fill="url(#${id})" stroke="#fff" stroke-opacity=".55" stroke-width="1.5"/>
+    <path d="M24 8 37 12.500V23c0 8-5.500 14-13 17-7.500-3-13-9-13-17V12.500z" fill="#0b1220" opacity=".28"/>${i === 4 ? '<path d="M14 26l2-9 5 5 3-8 3 8 5-5 2 9z" fill="#fff" opacity=".95"/>' : stars}</svg>`);
+}
+function gemLogo(size = 18) {
+  return SVGNS(`<svg width="${size}" height="${size}" viewBox="0 0 24 24"><defs><linearGradient id="gm${size}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9ff0ff"/><stop offset=".55" stop-color="#3aa8ff"/><stop offset="1" stop-color="#6a4bff"/></linearGradient></defs>
+    <path d="M6 3h12l4 6-10 12L2 9z" fill="url(#gm${size})" stroke="#fff" stroke-opacity=".7" stroke-width="1"/><path d="M2 9h20M9 3l-2 6 5 12M15 3l2 6-5 12" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width=".8"/></svg>`);
+}
+const gemPill = n => el('span', {className: 'gempill'}, gemLogo(16), el('b', {textContent: fa(n)}));
 const LEAGUE = [['برنز', 'Bronze'], ['نقره', 'Silver'], ['طلا', 'Gold'], ['الماس', 'Diamond'], ['افسانه', 'Legend']];
 const tiles = new Map();
 function tile(id) {  // بافت کوچک که روی رنگ کشور تکرار می‌شود
@@ -121,7 +155,7 @@ function tile(id) {  // بافت کوچک که روی رنگ کشور تکرار
   tiles.set(id, c); return c;
 }
 const pat = (ctx, uid) => { const id = S?.skins?.[uid]?.pat; return id ? ctx.createPattern(tile(id), 'repeat') : null; };
-const ownerOf = id => RP ? (RP.owners[id] || null) : S?.cells[id].owner;
+const ownerOf = id => { if (RP) return RP.owners[id] || null; const v = shown.get(id); return v && v.done && !v.fin ? v.prev : S?.cells[id].owner; };
 const color = id => {  // هر بازیکن رنگ خودش را دارد؛ بعد از ۱۲ رنگ اول، رنگ‌ها با فاصله زیاد ساخته می‌شوند
   const sk = S?.skins?.[id]?.col; if (sk && SWATCH[sk]) return SWATCH[sk][0];
   const i = S?.roster?.[id]?.[1] ?? S?.players[id]?.ci ?? [...String(id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 9973, 7);
@@ -230,12 +264,11 @@ function renderBase(d, moving) {
         g.strokeStyle = owner ? f : 'rgba(222,214,196,.22)'; g.lineWidth = owner ? 1 : .6; g.stroke();
       });
     });
-    if (S) drawBorders();
+    if (S) { bridgeGaps(); drawBorders(moving); }
     const shade = g.createRadialGradient(cx - R*0.35, cy - R*0.4, R*0.2, cx, cy, R*1.05);
     shade.addColorStop(0, 'rgba(255,255,255,.07)'); shade.addColorStop(1, 'rgba(3,8,18,.45)');
     g.fillStyle = shade; g.beginPath(); g.arc(cx, cy, Math.min(R, W + H), 0, 7); g.fill();
     if (S && !RP) drawScars();
-    if (S && !moving && !RP) drawBuildings(S.buildings);  // هنگام چرخاندن حذف می‌شوند تا روان بماند
   }
   g = screenCtx;
 }
@@ -246,14 +279,14 @@ function draw() {
   W = innerWidth; H = innerHeight;
   if (cv.width !== Math.round(W*d) || cv.height !== Math.round(H*d)) { cv.width = Math.round(W*d); cv.height = Math.round(H*d); }
   R = Math.max(90, Math.min(W*0.46, (H - 400)*0.52)) * zoom; cx = W/2; cy = 94 + Math.max(90, (H - 400)/2);
-  const key = [rot, tilt, zoom, W, H, d, moving, !!shapes, !!S, dataKey, sel, lang, RP?.i].join();
+  const key = [rot, tilt, zoom, W, H, d, moving, !!shapes, !!S, dataKey, sel, lang, RP?.i, fins, [...shown.values()].map(v => Math.floor(v.k)).join('.')].join();
   if (key !== baseKey) { baseKey = key; renderBase(d, moving); }
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(base, 0, 0);
   g.setTransform(d, 0, 0, d, 0, 0);
   if (!S || !shapes || RP) return;
   g.lineJoin = 'round';
   drawParts();
-  if (shown.size && !moving) drawBuildings(S.buildings.filter(b => shown.has(b.cell)));  // روی خاک اشغال‌شده
+  if (!moving) drawBuildings(S.buildings);   // ساختمان‌ها بالاتر از مرزها و بخش‌های فتح‌شده
   if (sel !== null) shapes[sel].forEach(r => { if (path(r)) { g.strokeStyle = '#fff'; g.lineWidth = 2.500; g.stroke(); } });
   drawTreasure(now);
   drawMarches(now);
@@ -304,6 +337,46 @@ function drawScars() {  // مناطق سوخته: خاکستر تیره با ا�
   });
 }
 
+const ol = document.createElement('canvas');
+const GLOWS = {glow_neon: '#35e0ff', glow_fire: '#ff7a2a', glow_gold: '#ffd24a', glow_royal: '#b56bff'};
+function bridgeGaps() {   // درز و شکاف بین دو کشور هم‌مالک با رنگ خودشان پر می‌شود
+  const per = new Map();
+  edges.forEach(e => {
+    if (e.ids.length < 2) return;
+    const o = ownerOf(e.ids[0]); if (!o || !e.ids.every(i => ownerOf(i) === o)) return;
+    const p = at(e.a[0], e.a[1]), q = at(e.b[0], e.b[1]); if (p[2] < 0 || q[2] < 0) return;
+    if (!per.has(o)) per.set(o, []); per.get(o).push([screen(p), screen(q)]);
+  });
+  g.lineCap = 'round'; g.lineWidth = 3.2;
+  per.forEach((list, o) => { g.strokeStyle = color(o); g.beginPath(); list.forEach(([a, b]) => { g.moveTo(...a); g.lineTo(...b); }); g.stroke(); });
+  g.lineCap = 'butt';
+}
+function drawBorders(moving) {  // مرز بیرونی هر قلمرو: کشورهای هم‌رنگ یکی می‌شوند و مرز داخلی ندارند
+  if (moving || !S || RP) return drawBordersFast();
+  const d = base.width / W, byOwner = new Map();
+  shapes.forEach((_, id) => { const o = ownerOf(id); if (o) { if (!byOwner.has(o)) byOwner.set(o, []); byOwner.get(o).push(id); } });
+  if (ol.width !== base.width || ol.height !== base.height) { ol.width = base.width; ol.height = base.height; }
+  const o = ol.getContext('2d'), keep = g;
+  byOwner.forEach((ids, uid) => {
+    o.globalCompositeOperation = 'source-over'; o.shadowBlur = 0; o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, ol.width, ol.height); o.setTransform(d, 0, 0, d, 0, 0);
+    o.lineJoin = 'round'; g = o;
+    const mine = uid === S.me, glow = GLOWS[S.skins?.[uid]?.glow];
+    o.strokeStyle = glow || (mine ? '#f6ecd0' : 'rgba(235,228,212,.8)'); o.lineWidth = (mine ? 1.8 : 1.1) * 2 + (glow ? 1.5 : 0);
+    if (glow) { o.shadowColor = glow; o.shadowBlur = 12; }
+    ids.forEach(id => shapes[id].forEach(r => { if (path(r)) o.stroke(); }));
+    o.shadowBlur = 0; o.globalCompositeOperation = 'destination-out'; o.fillStyle = o.strokeStyle = '#000'; o.lineWidth = 2.4;
+    ids.forEach(id => shapes[id].forEach(r => { if (path(r)) { o.fill(); o.stroke(); } }));
+    o.lineWidth = 6; o.lineCap = 'round'; o.beginPath();   // مرز مشترک هم‌مالک‌ها کامل پاک می‌شود
+    edges.forEach(e => { if (e.ids.length < 2 || !e.ids.every(i => ownerOf(i) === uid)) return; const p = at(e.a[0], e.a[1]), q = at(e.b[0], e.b[1]); if (p[2] < 0 || q[2] < 0) return; o.moveTo(...screen(p)); o.lineTo(...screen(q)); }); o.stroke(); o.lineCap = 'butt';
+    shown.forEach(v => {   // بخش تازه‌فتح‌شده هم جزو همین قلمرو است: مرز بین آن و خاک خودت پاک می‌شود
+      if (v.uid !== uid || at(S.cells[v.cell].lon, S.cells[v.cell].lat)[2] < -.3) return;
+      o.beginPath(); v.pts.slice(0, Math.floor(v.k) + 2).forEach(p => trace(cap(p[0], p[1], v.r * .95))); o.fill();
+    });
+    g = keep; g.drawImage(ol, 0, 0, W, H);
+  });
+  g = keep;
+}
+
 function partHides(ids, a, b) {  // مرز بین خاک خودت و بخش تازه‌فتح‌شده برداشته می‌شود تا یک تکه دیده شود
   if (!S.parts?.length || ids.length < 2) return false;
   const mx = (a[0] + b[0])/2, my = (a[1] + b[1])/2, k = Math.cos(my*RAD);
@@ -311,7 +384,7 @@ function partHides(ids, a, b) {  // مرز بین خاک خودت و بخش تا
     && pt.pts.slice(0, Math.floor(pt.k) + 2).some(p => Math.hypot((p[0] - mx)*k, p[1] - my) < pt.r*1.6));
 }
 
-function drawBorders() {  // فقط بین دو مالک متفاوت (یا ساحل) خط کشیده می‌شود
+function drawBordersFast() {  // هنگام چرخاندن: فقط بین دو مالک متفاوت (یا ساحل)
   [false, true].forEach(mineOnly => {
     g.beginPath();
     edges.forEach(({a, b, ids}) => {
@@ -328,7 +401,7 @@ function drawBorders() {  // فقط بین دو مالک متفاوت (یا سا
 }
 
 // ---------- تصرف تدریجی ----------
-const shown = new Map();  // پیشروی نمایش‌داده‌شده هر سرزمین، نرم به مقدار سرور نزدیک می‌شود
+let fins = 0, lastStep = performance.now();   // fins: شمارنده پایان فتح‌ها (رنگ سرزمین باید دوباره کشیده شود)
 
 function cap(lon, lat, r) {  // دایره کوچک روی سطح کره (r بر حسب درجه)
   const c = vec(lon, lat), e = [Math.cos(lon*RAD), 0, -Math.sin(lon*RAD)];
@@ -341,16 +414,17 @@ function cap(lon, lat, r) {  // دایره کوچک روی سطح کره (r بر
 const trace = pts => { pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...p)); g.closePath(); };
 
 function stepParts() {
+  const now = performance.now(), dt = Math.min(.25, (now - lastStep)/1000); lastStep = now;
   const live = new Map(S.parts.map(p => [p.cell, p]));
   live.forEach((p, cell) => {
-    const old = shown.get(cell);
-    const k = old && old.uid === p.uid ? old.k : 0;
-    shown.set(cell, {...p, k, target: p.k});
+    const old = shown.get(cell), same = old && old.uid === p.uid;
+    shown.set(cell, {...p, k: same ? old.k : 0, target: p.done ? p.pts.length + 1 : p.k, fin: same ? old.fin : false});
   });
   shown.forEach((v, cell) => {
-    if (!live.has(cell)) v.target = 0;
-    v.k += (v.target - v.k) * .06;
-    if (S.cells[cell].owner === v.uid || (!live.has(cell) && v.k < .3)) shown.delete(cell);
+    if (!live.has(cell)) { if (v.done) { if (!v.fin) fins++; shown.delete(cell); return; } v.target = 0; }
+    v.k += (v.target - v.k) * (1 - Math.exp(-dt*2.6));   // نرم و مستقل از نرخ فریم
+    if (v.done && !v.fin && v.k >= v.pts.length - .2) { v.fin = true; fins++; }
+    if ((!v.done && S.cells[cell].owner === v.uid) || (!live.has(cell) && v.k < .3)) shown.delete(cell);
   });
 }
 
@@ -372,21 +446,28 @@ function drawParts() {
       g.fillStyle = fill; g.fill();
       if (!extra) { const pt = pat(g, v.uid); if (pt) { g.fillStyle = pt; g.fill(); } }
     });
+    g.beginPath(); grains.forEach(([p, r]) => { if (r > 0) trace(cap(p[0], p[1], r)); }); g.clip();   // همان سایه کره روی بخش فتح‌شده تا رنگ تیره‌تر نشود
+    const sh = g.createRadialGradient(cx - R*0.35, cy - R*0.4, R*0.2, cx, cy, R*1.05); sh.addColorStop(0, 'rgba(255,255,255,.07)'); sh.addColorStop(1, 'rgba(3,8,18,.45)');
+    g.fillStyle = sh; g.beginPath(); g.arc(cx, cy, Math.min(R, W + H), 0, 7); g.fill();
     g.restore();
   });
 }
 
-function drawFront(now) {  // سربازها در خط مقدم
-  S.battles.forEach(b => {
-    const v = shown.get(b.cell);
-    if (!v || !(b.side || zoom > 1.700)) return;
-    const edge = Math.min(v.pts.length - 1, Math.floor(v.k));
-    for (let i = 0; i < 3; i++) {
-      const p = v.pts[Math.max(0, edge - i)], t = at(p[0], p[1]);
+const ptAt = (v, k) => {   // نقطه‌ای روی مسیر پیشروی، با درون‌یابی تا پرش نکند
+  const n = v.pts.length - 1, kk = Math.max(0, Math.min(n, k)), i = Math.floor(kk), f = kk - i, a = v.pts[i], b = v.pts[Math.min(n, i + 1)];
+  return [a[0] + (b[0] - a[0])*f, a[1] + (b[1] - a[1])*f];
+};
+function drawFront(now) {  // سربازها در خط مقدم؛ حتی وقتی فتح زود تمام شد تا پایان انیمیشن دیده می‌شوند
+  const fronts = new Map();
+  S.battles.forEach(b => { const v = shown.get(b.cell); if (v && (b.side || zoom > 1.700)) fronts.set(b.cell, v); });
+  shown.forEach((v, cell) => { if (v.done && !v.fin) fronts.set(cell, v); });
+  fronts.forEach(v => {
+    for (let i = 0; i < 4; i++) {
+      const p = ptAt(v, v.k - i*.9), t = at(p[0], p[1]);
       if (t[2] < .1) continue;
       const [x, y] = screen(t);
-      soldier(x + Math.sin(now/300 + i*2)*3, y, .9, '#fff3d6', now/120 + i*2, 1);
-      if (Math.sin(now/90 + i*3) > .75) dot(x + 6, y - 3, 2.2, '#ffb35c');
+      soldier(x + Math.sin(now/520 + i*2)*2, y + Math.cos(now/610 + i)*1.2, .9, '#fff3d6', now/130 + i*2, 1);
+      if (i < 2 && Math.sin(now/130 + i*3) > .8) dot(x + 6, y - 3, 2, '#ffb35c', .8);
     }
   });
 }
@@ -396,7 +477,20 @@ function drawBuildings(list) {
   list.forEach(b => {
     const t = at(b.lon, b.lat); if (t[2] < 0.15) return;
     const [x, y] = screen(t);
+    dot(x, y, size*.66, '#0b101b', .5);   // هاله تیره: روی خط مرز هم واضح است
     glyph(b.kind, x, y, size, b.owner === S.me ? '#f4dfae' : '#cfd3dc');
+  });
+  drawCrests();
+}
+const CREST_SIZE = 20;
+function drawCrests() {  // نشان پایتخت (از فروشگاه)
+  const done = new Set();
+  S.buildings.forEach(b => {
+    const cr = S.skins?.[b.owner]?.cres; if (!cr || done.has(b.owner)) return;
+    const own = S.buildings.filter(x => x.owner === b.owner), home = own.find(x => x.kind === 'city') || own[0]; done.add(b.owner);
+    const t = at(home.lon, home.lat); if (t[2] < .2) return;
+    const [x, y] = screen(t), r = CREST_SIZE*(.7 + zoom*.2);
+    dot(x, y - r*1.1, r*.7, color(b.owner), .9); glyph(cr.replace('crest_', ''), x, y - r*1.1, r, '#fff6d8');
   });
 }
 
@@ -434,6 +528,28 @@ function soldier(x, y, s, col, step, dir) {
   g.restore();
 }
 
+const FIRE = ['#fff4c9', '#ffb347', '#e8552a'];
+const TRAILS = {trail_blue: ['#e4f6ff', '#4aa3ff', '#2a5cff'], trail_green: ['#e6ffd8', '#5fe07a', '#1d9c4a'], trail_gold: ['#fff7cf', '#ffc94a', '#e08a1e'], trail_pink: ['#ffe6f3', '#ff7ac0', '#c43a8a']};
+function exhaust(x, y, ux, uy, now, k, pal) {  // آتش و دود زنده پشت موشک و بمب اتمی
+  const nx = -uy, ny = ux;
+  for (let i = 0; i < 14; i++) {   // دود
+    const t = (now/560 + i/14) % 1, d = (10 + t*48)*k, w = Math.sin(i*3.3 + now/190)*3.5*t*k;
+    dot(x - ux*d + nx*w, y - uy*d + ny*w, (2 + t*5.5)*k, '#9aa3b5', .34*(1 - t));
+  }
+  [[1, pal[2], .85], [.7, pal[1], .95], [.4, pal[0], 1]].forEach(([sc, col, al], i) => {   // سه لایه شعله لرزان
+    const len = (22 + Math.sin(now/52 + i*1.9)*5 + Math.sin(now/97 + i)*3)*k*sc, w = (4.6 - i*.9)*k, o = 6*k, m = o + len*.55;
+    g.globalAlpha = al; g.fillStyle = col; g.beginPath();
+    g.moveTo(x - ux*o + nx*w, y - uy*o + ny*w);
+    g.quadraticCurveTo(x - ux*m + nx*w*.8, y - uy*m + ny*w*.8, x - ux*(o + len), y - uy*(o + len));
+    g.quadraticCurveTo(x - ux*m - nx*w*.8, y - uy*m - ny*w*.8, x - ux*o - nx*w, y - uy*o - ny*w);
+    g.closePath(); g.fill();
+  });
+  g.globalAlpha = 1;
+  for (let i = 0; i < 6; i++) {   // جرقه
+    const t = (now/280 + i*.17) % 1, d = (9 + t*32)*k, w = Math.sin(i*5 + now/80)*6*t*k;
+    dot(x - ux*d + nx*w, y - uy*d + ny*w, 1.7*(1 - t) + .3, pal[0], .9*(1 - t));
+  }
+}
 function fire(x, y, now, k = 1) {  // شعله پرتاب
   for (let i = 0; i < 5; i++) {
     const h = (9 + Math.sin(now/60 + i*2.1)*4) * k, w = (3.5 - i*.3) * k, dx = (i - 2)*2.2*k;
@@ -504,9 +620,8 @@ function drawMarches(now) {
     if (done < .12 && rocket) { const o = at(R[0][0], R[0][1]); if (o[2] > 0) fire(...screen(o), now, m.kind === 'nuke' ? 1.5 : 1); }  // آتش پرتاب از سکو
     if (rocket) {
       const nuke = m.kind === 'nuke', ang = Math.atan2(dy, dx), k = nuke ? 1.35 : 1, flick = Math.sin(now/45) * 2;
-      for (let i = 1; i < 7; i++) dot(x - dx/len*(8 + i*4.5)*k, y - dy/len*(8 + i*4.5)*k, (4 - i*.5)*k, i < 3 ? '#ffd9a0' : '#9aa3b5', .75 - i*.1);
+      exhaust(x, y, dx/len, dy/len, now, k, TRAILS[S.skins?.[m.uid]?.trai] || FIRE);
       g.save(); g.translate(x, y); g.rotate(ang); g.scale(k, k); g.lineJoin = 'round'; g.strokeStyle = '#0b101b'; g.lineWidth = 1.2;
-      g.fillStyle = '#ffb347'; g.beginPath(); g.moveTo(-7, -2); g.lineTo(-14 - flick, 0); g.lineTo(-7, 2); g.fill();
       if (nuke) {
         g.fillStyle = '#3a4254'; g.beginPath(); g.ellipse(0, 0, 9, 4.6, 0, 0, 7); g.fill(); g.stroke();
         g.fillStyle = '#f0b33c'; g.fillRect(-2, -4.3, 3.5, 8.6);                      // نوار هشدار
@@ -633,11 +748,39 @@ function ico(name) {
   const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
   s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', ICONS[name]); s.append(p); return s;
 }
-const btn = (icon, text, onclick, cls = '', disabled = false, note = '') =>
-  el('button', {className: cls, onclick, disabled}, ico(icon), el('span', {textContent: text}), note ? el('small', {textContent: note}) : null);
-const wide = (text, onclick, cls = 'gold', disabled = false) => el('button', {className: cls + ' wide', textContent: text, onclick, disabled});
+const why = d => typeof d === 'string' ? d : L('این دکمه الان کار نمی‌کند', 'This is not available right now');
+const btn = (icon, text, onclick, cls = '', disabled = false, note = '', info = '') => {
+  const b = el('button', {className: (cls + (disabled ? ' off' : '')).trim(), onclick: disabled ? () => pop(why(disabled), true) : onclick},
+    ico(icon), el('span', {textContent: text}), note ? el('small', {textContent: note}) : null);
+  if (info) b.append(el('i', {className: 'info', textContent: 'i', onclick: e => { e.stopPropagation(); showInfo(info); }}));
+  return b;
+};
+const wide = (text, onclick, cls = 'gold', disabled = false) =>
+  el('button', {className: cls + ' wide' + (disabled ? ' off' : ''), textContent: text, onclick: disabled ? () => pop(why(disabled), true) : onclick});
 const title = (text, sub) => el('div', {className: 'title'}, el('span', {textContent: text}), el('small', {textContent: sub}));
 const hint = text => el('div', {}, el('small', {textContent: text}));
+
+const INFO = {
+  barracks: ['سربازخانه', 'Barracks', 'سقف ارتش و سرعت رشد سربازها را بیشتر می‌کند. بدون سرباز نمی‌توانی حمله کنی.', 'Raises your army cap and soldier growth. You cannot attack without soldiers.'],
+  factory: ['کارخانه', 'Factory', 'کالا تولید می‌کند. کالا در شهر یا با بندر و دوستان فروخته می‌شود و پول می‌دهد.', 'Produces goods. Goods earn money when sold in a city or exported through a port and allies.'],
+  city: ['شهر', 'City', 'کالای کارخانه‌ها را در داخل کشور می‌فروشد و درآمد می‌دهد.', 'Sells your factory goods at home and earns income.'],
+  port: ['بندر', 'Port', 'حمله دریایی و صادرات دریایی را ممکن می‌کند. فقط روی خاک ساحلی ساخته می‌شود.', 'Enables naval attacks and sea exports. Only on coastal land.'],
+  treasury: ['خزانه', 'Treasury', 'سقف پول را بالا می‌برد و درآمد را ۱۰٪ بیشتر می‌کند. اگر دشمن آن را بزند یا بگیرد، پول مازاد از بین می‌رود.', 'Raises the money cap and income by 10%. If an enemy hits or takes it, the excess money is lost.'],
+  defense: ['پدافند', 'Defense', 'در محدوده‌اش آسیب موشک و بمب را کم می‌کند و موشک‌ها را رهگیری می‌کند. دایره آبی محدوده آن است.', 'Reduces missile and bomb damage in range and intercepts missiles. The blue circle is its range.'],
+  airbase: ['پایگاه هوایی', 'Airbase', 'حمله هوایی را ممکن می‌کند. جای فرود را روی نقشه خودت انتخاب می‌کنی.', 'Enables air attacks. You choose the landing spot on the map.'],
+  silo: ['سکوی موشک', 'Silo', 'برای شلیک موشک و بمب اتمی لازم است. جای ضربه مدتی می‌سوزد و با حمله قابل آزادسازی است.', 'Required to fire missiles and nukes. Hit areas burn for a while and can be liberated by attacking.'],
+  land: ['حمله زمینی', 'Land attack', 'از مرز مشترک سرباز می‌فرستی و خاک را ذره‌ذره می‌گیری. فقط به همسایه‌ها.', 'Send troops across a shared border and take land bit by bit. Neighbours only.'],
+  sea: ['حمله دریایی', 'Sea attack', 'ناو از بندر خودت به ساحل هدف می‌رود. بندر لازم است.', 'A fleet sails from your port to the target coast. Needs a port.'],
+  air: ['حمله هوایی', 'Air attack', 'با پایگاه هوایی، سرباز را هر جای سرزمین هدف پایین می‌آوری.', 'With an airbase, drop troops anywhere on the target land.'],
+  missile: ['موشک', 'Missile', 'روی نقطه انتخابی آسیب می‌زند و منطقه سوخته می‌گذارد. سکوی موشک لازم است.', 'Damages a chosen spot and leaves a scorched area. Needs a silo.'],
+  nuke: ['بمب اتمی', 'Nuke', 'آسیب بسیار بزرگ و منطقه سوخته وسیع. سکوی موشک و پول زیاد لازم است.', 'Huge damage and a wide scorched area. Needs a silo and lots of money.'],
+};
+function showCard(head, text) {
+  document.getElementById('infocard')?.remove();
+  const close = () => document.getElementById('infocard')?.remove();
+  document.body.append(el('div', {id: 'infocard', onclick: close}, el('div', {className: 'infobox'}, el('b', {textContent: head}), el('p', {textContent: text}), el('small', {textContent: L('برای بستن لمس کن', 'Tap to close'), style: 'color:var(--mut)'}))));
+}
+function showInfo(key) { const i = INFO[key]; showCard(L(i[0], i[1]), L(i[2], i[3])); }
 
 function pop(text, bad) {  // اعلان چندثانیه‌ای
   const e = el('div', {className: 'pop' + (bad ? ' bad' : ''), textContent: text});
@@ -660,21 +803,35 @@ function slider(max) {
 function zoomTo(id) {
   const c = S.cells[id];
   const far = Math.max(...shapes[id].flat().map(p => { const a = vec(...p), b = vec(c.lon, c.lat); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }));
-  rot = c.lon; tilt = c.lat; zoom = Math.max(1, Math.min(9, .75 / (far || .1)));
+  rot = c.lon; tilt = c.lat; zoom = Math.max(ZOOM0, Math.min(22, 1.5 / (far || .1)));
 }
 
-function startMode(m) { mode = m; S = null; sel = placing = null; seenLog = null; focused = false; zoom = 1; effects.clear(); stopReplay(); nav(); hud(true); call('view'); }
-function menu() { mode = null; S = null; sel = placing = null; zoom = 1; mtab = 'home'; stopReplay(); nav(); hud(true); draw(); profile(); }
+let ROOM = null, roomStarted = false;
+try { const q = new URLSearchParams(location.search).get('room') || tg?.initDataUnsafe?.start_param || ''; ROOM = q.replace(/^room_/, '') || null; } catch {}
+async function startFriend(code) {
+  mode = 'friend'; S = null; sel = placing = null; seenLog = null; focused = false; zoom = ZOOM0; effects.clear(); stopReplay(); resetChat(); nav(); hud(true);
+  if (code) { ROOM = code; call('view'); } else { ROOM = null; if (!await call('room_new')) menu(); }
+}
+function shareRoom() {
+  const user = (P?.link || '').match(/t\.me\/([^?]+)/)?.[1];
+  if (!user || !ROOM) return pop(L('لینک آماده نیست؛ چند ثانیه بعد دوباره امتحان کن', 'Link not ready, try again'), true);
+  const link = `https://t.me/${user}?start=room_${ROOM}`, url = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(L('بیا با هم خط‌ونشان بازی کنیم! بقیه کشورها ربات‌اند.', "Let's play Khat-o-Neshan! The rest are bots."))}`;
+  tg?.openTelegramLink ? tg.openTelegramLink(url) : window.open(url, '_blank');
+}
+const roomRow = () => mode === 'friend' && S?.host && Object.values(S.players).filter(p => !p.bot).length < 2 ? wide(L('ارسال دعوت برای دوستت', 'Send invite to your friend'), shareRoom, 'primary') : null;
+function startMode(m) { resetChat(); mode = m; S = null; sel = placing = null; seenLog = null; focused = false; zoom = ZOOM0; effects.clear(); stopReplay(); nav(); hud(true); call('view'); }
+function menu() { resetChat(); mode = null; S = null; sel = placing = null; zoom = 1.05; mtab = 'home'; stopReplay(); nav(); hud(true); draw(); profile(); }
 
 function setLang(l) {
   lang = l; try { localStorage.setItem('lang', l); } catch {}
   document.documentElement.lang = l; document.documentElement.dir = L('rtl', 'ltr');
   nav(); hud(true); profile();
+  if (ROOM && !roomStarted && !mode) { roomStarted = true; startFriend(ROOM); }
 }
 const langPanel = () => [title('زبان / Language', ''), wide('فارسی', () => setLang('fa')), wide('English', () => setLang('en'), 'primary')];
 
-const MODES = {solo: ['تمرین با ربات‌ها (۱۵ دقیقه)', 'Practice vs bots (15 min)'], quick: ['مسابقه سریع (۱۰ دقیقه)', 'Quick match (10 min)'],
-  online: ['مسابقه جایزه‌دار (۲۴ ساعت)', 'Prize match (24h)']};
+const MODES = {solo: ['تمرین با ربات‌ها (۱۵ دقیقه)', 'Practice vs bots (15 min)'], quick: ['مسابقه سریع (۱۵ دقیقه)', 'Quick match (15 min)'],
+  friend: ['بازی با دوست (۱۵ دقیقه)', 'Play with a friend (15 min)'], online: ['مسابقه جایزه‌دار (۲۴ ساعت)', 'Prize match (24h)']};
 const modeName = m => L(...MODES[m]);
 let prize = {usd: 1, toman: null};
 const prizeText = () => {
@@ -682,6 +839,11 @@ const prizeText = () => {
   return pl.map((x, i) => !x.usd ? '' : L(`جایزه نفر ${names[i][0]}: ${fa(x.usd)} دلار`, `${names[i][1]} prize: $${x.usd}`) +
     (x.toman ? L(` (حدود ${fa(x.toman)} تومان)`, ` (about ${fa(x.toman)} toman)`) : '')).filter(Boolean).join(L(' · ', ' · '));
 };
+async function buyGems(pack) {
+  if (!await profile('gems', {item: pack}) || !P.invoice) return;
+  if (!tg?.openInvoice) return pop(L('خرید فقط داخل تلگرام ممکن است', 'Purchases work inside Telegram only'), true);
+  tg.openInvoice(P.invoice, st => { if (st === 'paid') { pop(L('پرداخت شد؛ جم‌ها اضافه می‌شود', 'Paid; gems are on the way')); setTimeout(() => profile(), 1500); } });
+}
 async function profile(action = 'view', extra = {}) {
   try {
     const r = await fetch('/profile', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({initData: tg?.initData || '', lang, action, ...extra})});
@@ -703,7 +865,7 @@ function startReplay() {
     Object.assign(RP.owners, S.replay[RP.i++][1]);
     hud(true);
   }, 160);
-  sel = null; zoom = 1; hud(true);
+  sel = null; zoom = ZOOM0; hud(true);
 }
 function stopReplay() { if (RP?.timer) clearInterval(RP.timer); if (RP) { RP = null; dataKey = 'r' + Math.random(); hud(true); } }
 
@@ -730,7 +892,10 @@ function shopPanel() {
       if (await ask(L(`${label} با ${fa(P.shop[id])} جم خریده شود؟`, `Buy ${label} for ${P.shop[id]} gems?`))) profile('buy', {item: id});
     }}, c, el('span', {textContent: label}), el('small', {textContent: owned ? (on ? L('پوشیده', 'Worn') : L('بپوش', 'Wear')) : L(`${fa(P.shop[id])} جم`, `${P.shop[id]} gems`)}));
   };
+  const packs = el('div', {className: 'grid'}, ...Object.entries(P.packs || {}).map(([id, [gems, stars]]) => el('button', {className: 'pack', onclick: () => buyGems(id)},
+    gemLogo(30), el('b', {textContent: fa(gems)}), el('small', {textContent: L(`${fa(stars)} ستاره`, `${stars} Stars`)}))));
   return [title(L('فروشگاه', 'Shop'), L(`${fa(P.gems)} جم`, `${fa(P.gems)} gems`)),
+    hint(L('خرید جم (با ستاره تلگرام)', 'Buy gems (with Telegram Stars)')), packs,
     hint(L('طرح‌ها روی رنگ کشورت می‌نشینند و همه آن را می‌بینند. برای برداشتن، دوباره لمس کن.', 'Patterns sit on your colour and everyone sees them. Tap again to remove.')),
     el('div', {className: 'grid'}, ...Object.entries(PATS).map(([id, n]) => item(id, L(...n), x => { x.fillStyle = base; x.fillRect(0, 0, 56, 30); x.fillStyle = x.createPattern(tile(id), 'repeat'); x.fillRect(0, 0, 56, 30); }))),
     hint(L('رنگ‌های ویژه', 'Special colours')),
@@ -751,14 +916,14 @@ function nameRow() {  // تغییر نام کشور (نباید تکراری ی�
 function leaguePanel() {
   if (!P) return [hint(L('در حال بارگذاری…', 'Loading…'))];
   const name = L(...LEAGUE[P.league]);
-  return [title(L(`لیگ ${name}`, `${name} league`), L(`${fa(P.points)} امتیاز`, `${fa(P.points)} points`) + (P.rank ? L(` · رتبه ${fa(P.rank)}`, ` · rank ${fa(P.rank)}`) : '')),
+  return [el('div', {style: 'text-align:center;padding:6px 0'}, leagueLogo(P.league, 84)),
+    title(L(`لیگ ${name}`, `${name} league`), L(`${fa(P.points)} امتیاز`, `${fa(P.points)} points`) + (P.rank ? L(` · رتبه ${fa(P.rank)}`, ` · rank ${fa(P.rank)}`) : '')),
     P.next ? el('div', {className: 'meter'}, el('div', {style: `width:${Math.min(100, P.points / P.next * 100)}%;background:#d9ad63`})) : null,
     hint(P.next ? L(`${fa(P.next - P.points)} امتیاز تا لیگ بعدی`, `${fa(P.next - P.points)} points to the next league`) : L('بالاترین لیگ!', 'Top league!')),
+    el('div', {style: 'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0'}, ...LEAGUE.map((n, i) => el('div', {style: `text-align:center;flex:1;opacity:${i <= P.league ? 1 : .4}`}, leagueLogo(i, 34), el('small', {textContent: L(...n)})))),
     nameRow(),
-    wide(L(`دعوت دوست: ${fa(P.ref_gems)} جم برای هر نفر`, `Invite a friend: ${P.ref_gems} gems each`), invite, 'gold'),
-    hint(L(`دعوت موفق: ${fa(P.refs)} · ورود پیاپی: ${fa(P.streak)} روز (هر ۷ روز ۳ جم بیشتر)`, `Invites: ${fa(P.refs)} · login streak: ${fa(P.streak)} days (+3 gems every 7)`)),
     hint(L('برترین‌ها', 'Top players')),
-    ...P.top.map(([n, pts, lg], i) => el('div', {className: 'item'}, el('span', {textContent: `${fa(i + 1)}. ${n || '—'}`}), el('small', {textContent: L(...LEAGUE[lg])}), el('b', {textContent: fa(pts)})))];
+    ...P.top.map(([n, pts, lg], i) => el('div', {className: 'item'}, leagueLogo(lg, 20), el('span', {textContent: `${fa(i + 1)}. ${n || '—'}`}), el('b', {textContent: fa(pts)})))];
 }
 
 function chatPanel() {
@@ -767,23 +932,41 @@ function chatPanel() {
   const send = async () => { const t = box.value.trim(); if (t && await act('say', {name: t, kind: chatCh})) box.value = ''; };
   box.onkeydown = e => { if (e.key === 'Enter') send(); };
   const msgs = S.chat.filter(m => m.ch === chatCh);
-  return [el('div', {className: 'grid', style: 'grid-template-columns:1fr 1fr;margin:0 0 6px'},
-      btn('friend', L('همه', 'Everyone'), () => { chatCh = 'all'; hud(true); }, chatCh === 'all' ? 'gold' : ''),
-      btn('friend', L('متحدها', 'Allies'), () => { chatCh = 'ally'; hud(true); }, chatCh === 'ally' ? 'gold' : '')),
-    ...(msgs.length ? msgs.map(m => el('div', {className: 'item', style: m.me ? 'color:#f4dfae' : ''}, el('b', {textContent: `${m.name}:`}), el('span', {textContent: m.text})))
+  const tabBtn = (ch, text) => { const b = btn('chat', text, () => { chatCh = ch; trackChat(); hud(true); $('sheet').scrollTop = $('sheet').scrollHeight; }, chatCh === ch ? 'gold' : '');
+    if (unread[ch] > 0 && chatCh !== ch) { b.style.borderColor = '#e23a46'; b.style.color = '#ff7a82'; b.append(el('i', {className: 'warn', textContent: fa(unread[ch])})); } return b; };
+  return [el('div', {className: 'sticky grid', style: 'grid-template-columns:1fr 1fr;margin:0 0 6px'}, tabBtn('all', L('همه', 'Everyone')), tabBtn('ally', L('متحدها', 'Allies'))),
+    ...(msgs.length ? msgs.map(m => el('div', {className: 'item', style: m.me ? 'color:#f4dfae' : ''}, el('b', {textContent: `${m.name}:`}), el('span', {textContent: m.text, style: 'flex:1'}),
+        m.me || !m.name ? null : el('small', {textContent: L('گزارش', 'Report'), style: 'cursor:pointer;color:#ff8d94;padding:2px 6px', onclick: async () => { if (await ask(L('این پیام برای ادمین گزارش شود؟', 'Report this message to the admin?'))) act('report', {other: String(m.id)}, L('گزارش ثبت شد', 'Report sent')); }})))
       : [hint(chatCh === 'ally' ? L('پیام‌های متحدها اینجا دیده می‌شود. اول با کسی دوست شو.', 'Ally messages show here. Make an ally first.') : L('هنوز پیامی نیست.', 'No messages yet.'))]),
-    el('div', {style: 'display:flex;gap:6px;margin-top:6px'}, box, el('button', {onclick: send, textContent: L('ارسال', 'Send')}))];
+    el('div', {className: 'stickyb', style: 'display:flex;gap:6px;margin-top:6px'}, box, el('button', {onclick: send, textContent: L('ارسال', 'Send')}))];
 }
 
+const leagueCard = () => {
+  if (!P) return null;
+  const n = L(...LEAGUE[P.league]);
+  return el('div', {className: 'lcard', onclick: () => { mtab = 'league'; nav(); hud(true); }, style: 'cursor:pointer'}, leagueLogo(P.league, 56),
+    el('div', {style: 'flex:1;min-width:0'}, el('b', {textContent: L(`لیگ ${n}`, `${n} league`)}),
+      el('small', {textContent: L(`${fa(P.points)} امتیاز`, `${fa(P.points)} points`) + (P.rank ? L(` · رتبه ${fa(P.rank)}`, ` · rank ${fa(P.rank)}`) : '')}),
+      P.next ? el('div', {className: 'meter', style: 'margin:6px 0 0'}, el('div', {style: `width:${Math.min(100, P.points / P.next * 100)}%;background:#d9ad63`})) : null),
+    gemPill(P.gems));
+};
 const menuPanel = () => {
-  const head = title(L('خط‌ونشان', 'Khat-o-Neshan'), P ? L(`${fa(P.gems)} جم · لیگ ${L(...LEAGUE[P.league])}`, `${fa(P.gems)} gems · ${L(...LEAGUE[P.league])} league`) : L('بیشترین خاک، برنده است', 'Most land wins'));
+  const head = title(L('خط‌ونشان', 'Khat-o-Neshan'), L('بیشترین خاک، برنده است', 'Most land wins'));
   head.append(el('button', {style: 'padding:3px 10px;font-size:11px', textContent: 'فارسی / EN', onclick: () => { lang = null; hud(true); }}));
   const online = L(' · آنلاین', ' · Online');
-  return [head, wide(modeName('online') + online, () => startMode('online'), 'gold'),
+  return [head, leagueCard(), wide(modeName('online') + online, () => startMode('online'), 'gold'),
     el('div', {style: 'text-align:center;color:var(--acc);font-weight:600;margin-top:4px', textContent: prizeText()}),
     wide(modeName('quick') + online, () => startMode('quick'), 'primary'),
+    wide(L('بازی با دوست (بقیه ربات)', 'Play with a friend (rest are bots)'), () => startFriend(null), 'primary'),
     wide(modeName('solo'), () => startMode('solo'), '')];
 };
+const invitePanel = () => !P ? [hint(L('در حال بارگذاری…', 'Loading…'))] : [
+  title(L('دعوت دوست', 'Invite friends'), L(`${fa(P.ref_gems)} جم برای هر دوستی که وارد بازی شود`, `${P.ref_gems} gems for each friend who plays`)),
+  el('div', {className: 'lcard'}, gemLogo(34), el('div', {}, el('b', {textContent: L(`دعوت موفق: ${fa(P.refs)}`, `Invites: ${fa(P.refs)}`)}),
+    el('small', {textContent: L(`ورود پیاپی: ${fa(P.streak)} روز (هر ۷ روز ۳ جم بیشتر)`, `Login streak: ${fa(P.streak)} days (+3 gems every 7)`)}))),
+  wide(L('ارسال لینک دعوت', 'Share invite link'), invite, 'gold'),
+  hint(L('دوستت با لینک تو وارد بات شود و یک مسابقه بازی کند؛ هر دو جم می‌گیرید.', 'Your friend joins via your link and plays a match; you both get gems.')),
+  wide(L('بازی خصوصی با دوست', 'Private game with a friend'), () => startFriend(null), 'primary')];
 
 // زمان خوانا: ثانیه، دقیقه یا ساعت
 const dur = s => s < 90 ? L(`${fa(Math.ceil(s))} ثانیه`, `${fa(Math.ceil(s))}s`) : s < 5400 ? L(`${fa(Math.ceil(s/60))} دقیقه`, `${fa(Math.ceil(s/60))} min`) : L(`${fa(Math.round(s/360)/10)} ساعت`, `${fa(Math.round(s/360)/10)} h`);
@@ -796,10 +979,10 @@ function joinPanel() {
   const nick = P?.nick;   // نام بازی فقط یک‌بار پرسیده می‌شود؛ تغییرش از پروفایل است
   const input = nick ? el('div', {className: 'item'}, el('span', {textContent: L('نام کشور', 'Country name')}), el('b', {textContent: nick}))
     : el('input', {type: 'text', maxLength: 20, placeholder: L('نام کشورت (یک‌بار انتخاب می‌شود)', 'Country name (chosen once)'), value: countryName, oninput: e => countryName = e.target.value});
-  return [title(modeName(mode), L('کشورت را بساز', 'Create your country')), input,
+  return [title(modeName(mode), L('کشورت را بساز', 'Create your country')), roomRow(), input,
     mode === 'online' ? hint(prizeText() + L(' · ورود وسط بازی آزاد است.', ' · you can join mid-match.')) : null,
     hint(!c ? L('کره را بچرخان و یک سرزمین آزاد را لمس کن.', 'Spin the globe and tap a free territory.') : !free ? L('این سرزمین گرفته شده است.', 'This territory is taken.') : c.coast ? L('سرزمین آزاد و ساحلی (امکان بندر)', 'Free coastal territory (port allowed)') : L('سرزمین آزاد و بدون ساحل', 'Free inland territory')),
-    wide(L('شروع از این سرزمین', 'Start here'), () => act('join', {name: nick || countryName, cell: sel}, L('کشورت ساخته شد', 'Your country is ready')), 'gold', !free),
+    wide(L('شروع از این سرزمین', 'Start here'), () => act('join', {name: nick || countryName, cell: sel}, L('کشورت ساخته شد', 'Your country is ready')), 'gold', !c ? L('اول یک سرزمین آزاد را روی کره لمس کن', 'Tap a free territory on the globe first') : !free ? L('این سرزمین گرفته شده؛ جای دیگری را انتخاب کن', 'This territory is taken; pick another') : false),
     wide(L('بازگشت', 'Back'), menu, '')];
 }
 
@@ -816,7 +999,7 @@ function overPanel() {
   return [title(L('مسابقه تمام شد', 'Match over'), S.winner ? L(`برنده: ${S.winner}`, `Winner: ${S.winner}`) : L('بدون برنده', 'No winner')),
     ...S.ranking.slice(0, 5).map((id, i) => row(id, `${fa(i + 1)}. ${S.players[id].name}`, el('b', {textContent: `${fa(S.players[id].percent)}${L('٪', '%')}`}))),
     S.replay?.length > 1 ? wide(L('بازپخش مسابقه', 'Replay'), startReplay, 'primary') : null,
-    wide(L('مسابقه تازه', 'New match'), async () => { if (await act('restart')) { sel = null; zoom = 1; focused = false; } }),
+    wide(L('مسابقه تازه', 'New match'), async () => { if (await act('restart')) { sel = null; zoom = ZOOM0; focused = false; } }),
     wide(L('بازگشت', 'Back'), menu, '')];
 }
 
@@ -851,7 +1034,10 @@ function buildPanel(c) {
   return [title(L('خاک تو', 'Your land'), L(`${fa(count)} از ${fa(S.rules.slots)} زیرساخت · مدافع ${fa(c.guard)}`, `${fa(count)}/${fa(S.rules.slots)} buildings · defense ${fa(c.guard)}`)),
     el('div', {className: 'grid four'}, ...Object.entries(S.rules.buildings).map(([kind, cost]) =>
       btn(kind, nameOf(kind), () => { placing = {action: 'build', kind, cell: c.id, point: lastGeo && inLand(c.id, lastGeo) ? lastGeo : [c.lon, c.lat]}; hud(true); }, '',
-        count >= S.rules.slots || S.my.money < cost || (kind === 'port' && !c.coast), money(cost).replace(' $', '$'))))];
+        count >= S.rules.slots ? L('ظرفیت زیرساخت این سرزمین پر است', 'This land has no free building slots')
+          : S.my.money < cost ? L(`پول کافی نداری؛ ${money(cost)} لازم است`, `Not enough money; ${money(cost)} needed`)
+          : kind === 'port' && !c.coast ? L('بندر فقط روی خاک ساحلی ساخته می‌شود', 'A port needs coastal land') : false,
+        money(cost).replace(' $', '$'), kind)))];
 }
 
 function counterPanel(c, part) {  // بخشی از خاک تو دست دشمن است
@@ -868,17 +1054,20 @@ function strikeBtn(c, kind, text) {
   return btn('bomb', text, async () => {
     if (p?.friend && !await ask(L(`${p.name} دوست توست. خیانت می‌کنی؟`, `${p.name} is your ally. Betray?`))) return;
     placing = {action: 'strike', kind, cell: c.id, point: [c.lon, c.lat]}; zoomTo(c.id); hud(true);
-  }, '', none || !my.has.silo || p?.shield || my.money < r.strikes[kind], none ? L('فقط خاک بازیکن', 'Players only') : my.has.silo ? money(r.strikes[kind]) : L('نیاز به سکو', 'Needs silo'));
+  }, '', none ? L('موشک و بمب فقط روی خاک بازیکن‌ها می‌زنند', 'Missiles only hit player land') : !my.has.silo ? L('اول سکوی موشک بساز', 'Build a silo first') : p?.shield ? L('این کشور زیر سپر است', 'This country is shielded') : my.money < r.strikes[kind] ? L('پول کافی نداری', 'Not enough money') : false,
+    none ? L('فقط خاک بازیکن', 'Players only') : my.has.silo ? money(r.strikes[kind]) : L('نیاز به سکو', 'Needs silo'), kind);
 }
 
 function targetPanel(c) {
   const p = c.owner && S.players[c.owner], my = S.my, r = S.rules;
   const betrayOk = async () => !p?.friend || await ask(L(`${p.name} دوست توست. خیانت می‌کنی؟`, `${p.name} is your ally. Betray?`));
-  const attack = (kind, text, ok, why, icon) => btn(icon, text, async () => {
+  const attack = (kind, text, ok, whyNot, icon) => btn(icon, text, async () => {
     if (!await betrayOk()) return;
     if (kind === 'air') { placing = {action: 'attack', kind: 'air', cell: c.id, point: [c.lon, c.lat]}; zoomTo(c.id); hud(true); return; }
     act('attack', {cell: c.id, kind, n: amount}, L('نیروها حرکت کردند', 'Troops are moving'));
-  }, 'primary', !ok || p?.shield || !my.soldiers || my.money < r.attacks[kind], !ok ? why : r.attacks[kind] ? money(r.attacks[kind]) : L('رایگان', 'Free'));
+  }, 'primary', !ok ? (kind === 'land' ? L('این کشور همسایه تو نیست؛ حمله دریایی یا هوایی را امتحان کن', 'Not adjacent; try sea or air') : kind === 'sea' ? (c.coast ? L('اول بندر بساز', 'Build a port first') : L('این سرزمین ساحل ندارد', 'This land has no coast')) : L('اول پایگاه هوایی بساز', 'Build an airbase first'))
+    : p?.shield ? L('این کشور زیر سپر است', 'This country is shielded') : !my.soldiers ? L('سرباز نداری', 'You have no soldiers') : my.money < r.attacks[kind] ? L('پول کافی نداری', 'Not enough money') : false,
+    !ok ? whyNot : r.attacks[kind] ? money(r.attacks[kind]) : L('رایگان', 'Free'), kind);
   const strike = (kind, text) => strikeBtn(c, kind, text);
   return [title(p ? p.name : L('سرزمین بی‌طرف', 'Neutral land'), p?.shield ? L('زیر سپر', 'Shielded') : p?.friend ? L('دوست تو', 'Your ally') : c.coast ? L('ساحلی', 'Coastal') : L('بدون ساحل', 'Inland')),
     hint(p ? L(`مدافع این سرزمین: ${fa(c.guard)} · کل ارتش آماده: ${fa(p.soldiers)}`, `Defenders here: ${fa(c.guard)} · reserve army: ${fa(p.soldiers)}`) : L(`مدافع محلی: ${fa(c.guard)}`, `Local defenders: ${fa(c.guard)}`)),
@@ -888,14 +1077,14 @@ function targetPanel(c) {
       attack('sea', L('دریایی', 'Sea'), c.coast && my.has.port, c.coast ? L('نیاز به بندر', 'Needs port') : L('ساحل ندارد', 'No coast'), 'port'),
       attack('air', L('هوایی', 'Air'), my.has.airbase, L('نیاز به پایگاه', 'Needs airbase'), 'plane'),
       strike('missile', L('موشک', 'Missile')), strike('nuke', L('بمب اتمی', 'Nuke')),
-      p && !p.friend ? btn('friend', p.offered ? L('قبول دوستی', 'Accept') : p.asked ? L('فرستاده شد', 'Sent') : L('دوستی', 'Ally'), () => act('friend', {other: c.owner}, L('ثبت شد', 'Done')), '', p.asked) : null)];
+      p && !p.friend ? btn('friend', p.offered ? L('قبول دوستی', 'Accept') : p.asked ? L('فرستاده شد', 'Sent') : L('دوستی', 'Ally'), () => act('friend', {other: c.owner}, L('ثبت شد', 'Done')), '', p.asked ? L('پیشنهاد دوستی قبلاً فرستاده شده', 'Offer already sent') : false) : null)];
 }
 
 function homePanel() {
   const my = S.my;
   const ops = [...S.battles.filter(b => b.side).map(b => [b.cell, L(`نبرد: ${fa(b.a)} در برابر ${fa(b.d)}`, `Battle: ${fa(b.a)} vs ${fa(b.d)}`), 'attack']),
     ...S.marches.filter(m => m.mine || m.enemy).map(m => [m.cell, `${m.mine ? L('عملیات تو', 'Your operation') : L(`حمله ${m.who}`, `Attack by ${m.who}`)} · ${dur(Math.max(0, m.left - since()))}`, m.n ? 'army' : 'bomb'])];
-  return [title(my.name, L(`درآمد: ${money(my.income)} هر ${dur(S.rules.tick)}`, `Income: ${money(my.income)} every ${dur(S.rules.tick)}`)),
+  return [roomRow(), title(my.name, L(`درآمد: ${money(my.income)} هر ${dur(S.rules.tick)}`, `Income: ${money(my.income)} every ${dur(S.rules.tick)}`)),
     hint(L(`رشد ارتش ${fa(my.growth)} (سقف ${fa(my.cap)}) · کالا ${fa(my.goods)}، فروش داخلی ${fa(my.home)}، صادرات ${fa(my.export)}`, `Army growth ${fa(my.growth)} (cap ${fa(my.cap)}) · goods ${fa(my.goods)}, sold ${fa(my.home)}, exported ${fa(my.export)}`)),
     hint(L(`سقف پول ${money(my.money_cap)} (هر خزانه ${money(S.rules.cap[1])} اضافه و ۱۰٪ درآمد بیشتر)`, `Money cap ${money(my.money_cap)} (each treasury +${money(S.rules.cap[1])} and +10% income)`)),
     shieldRow(),
@@ -927,13 +1116,13 @@ function mapPanel() {
   return c.owner === S.me ? buildPanel(c) : targetPanel(c);
 }
 
-const row = (id, text, ...extra) => el('div', {className: 'item'}, el('span', {className: 'dot', style: `background:${color(id)}`}), el('span', {textContent: text}), ...extra);
+const row = (id, text, ...extra) => { const p = S?.players[id]; return el('div', {className: 'item'}, el('span', {className: 'dot', style: `background:${color(id)}`}), p && p.on !== undefined ? el('i', {className: 'pres' + (p.on ? ' on' : '')}) : null, el('span', {textContent: text}), ...extra); };
 function friendPanel() {
   const others = Object.entries(S.players).filter(([id]) => id !== S.me).sort((a, b) => b[1].offered - a[1].offered || b[1].friend - a[1].friend);
   return others.length ? others.map(([id, p]) => row(id, L(`${p.name} · ${fa(p.soldiers)} سرباز${p.friend ? ' · دوست' : ''}`, `${p.name} · ${fa(p.soldiers)} soldiers${p.friend ? ' · ally' : ''}`),
     ...(p.friend ? [btn('log', L('لغو', 'End'), async () => await ask(L('پیمان دوستی لغو شود؟', 'End this alliance?')) && act('break', {other: id}, L('پیمان لغو شد', 'Alliance ended')))]
       : p.offered ? [btn('friend', L('قبول', 'Accept'), () => act('friend', {other: id}), 'gold'), btn('log', L('رد', 'Reject'), () => act('decline', {other: id}, L('رد شد', 'Rejected')))]
-      : [btn('friend', p.asked ? L('فرستاده شد', 'Sent') : L('دوستی', 'Ally'), () => act('friend', {other: id}, L('پیشنهاد فرستاده شد', 'Offer sent')), '', p.asked)])))
+      : [btn('friend', p.asked ? L('فرستاده شد', 'Sent') : L('دوستی', 'Ally'), () => act('friend', {other: id}, L('پیشنهاد فرستاده شد', 'Offer sent')), '', p.asked ? L('پیشنهاد قبلاً فرستاده شده', 'Offer already sent') : false)])))
     : [hint(L('هنوز بازیکن دیگری وارد نشده است.', 'No other players yet.'))];
 }
 const rankPanel = () => [
@@ -943,7 +1132,7 @@ const rankPanel = () => [
   wide(L('خروج به منو', 'Main menu'), menu, '')];
 const logPanel = () => S.log.length ? S.log.map(([, s, text]) => el('div', {className: 'item'}, el('span', {textContent: text}), el('small', {textContent: ago(s)}))) : [hint(L('هنوز خبری نیست.', 'No news yet.'))];
 
-const stat = (icon, value, text) => el('div', {className: 'stat'}, el('b', {}, ico(icon), el('span', {textContent: value})), el('small', {textContent: text}));
+const stat = (icon, value, text, warn) => el('div', {className: 'stat'}, el('b', {}, ico(icon), el('span', {textContent: value}), warn ? el('i', {className: 'warn', textContent: '!', onclick: e => { e.stopPropagation(); showCard(warn[0], warn[1]); }}) : null), el('small', {textContent: text}));
 function clock() {
   if (!S || S.left === null) return $('bar').replaceChildren();
   const left = Math.max(0, Math.ceil(S.left - (S.over ? 0 : since()))), two = n => fa(n).padStart(2, L('۰', '0'));
@@ -953,14 +1142,14 @@ function clock() {
 
 function hud(force) {
   const my = S?.my;
-  $('top').replaceChildren(...(my ? [stat('money', money(my.money).replace(' $', ''), L('دلار', 'Money')), stat('army', fa(my.soldiers), my.away ? L(`سرباز · ${fa(my.away)} در جنگ`, `Soldiers · ${fa(my.away)} away`) : L('سرباز', 'Soldiers')), stat('land', `${fa(my.percent)}${L('٪', '%')}`, L('خاک جهان', 'World land')), stat('rank', fa(my.rank), L('رتبه', 'Rank'))]
+  $('top').replaceChildren(...(my ? [stat('money', money(my.money).replace(' $', ''), L('دلار', 'Money'), my.money >= my.money_cap*.97 ? [L('به سقف پول رسیدی', 'Money cap reached'), L(`پول بیشتر از ${money(my.money_cap)} ذخیره نمی‌شود و درآمدت هدر می‌رود. برای بالا بردن سقف خزانه بساز؛ هر خزانه ${money(S.rules.cap[1])} سقف و ۱۰٪ درآمد اضافه می‌کند. مواظب باش دشمن خزانه‌ات را نزند.`, `Money above ${money(my.money_cap)} is not stored and income is wasted. Build a treasury to raise the cap (+${money(S.rules.cap[1])} and +10% income each). Protect it from enemies.`)] : null), stat('army', fa(my.soldiers), my.away ? L(`سرباز · ${fa(my.away)} در جنگ`, `Soldiers · ${fa(my.away)} away`) : L('سرباز', 'Soldiers'), my.soldiers >= my.cap*.97 ? [L('ظرفیت ارتش پر است', 'Army capacity full'), L(`ارتش تو به سقف ${fa(my.cap)} رسیده و سرباز تازه اضافه نمی‌شود. سربازخانه بساز یا خاک بیشتری بگیر تا ظرفیت بالا برود، یا سربازها را به جنگ بفرست.`, `Your army is at its cap of ${fa(my.cap)}; no new soldiers join. Build barracks, take more land, or send troops to fight.`)] : null), stat('land', `${fa(my.percent)}${L('٪', '%')}`, L('خاک جهان', 'World land')), stat('rank', fa(my.rank), L('رتبه', 'Rank'))]
     : [el('div', {style: 'grid-column:1/-1;text-align:center;padding:5px;font-weight:800', textContent: L('خط‌ونشان', 'Khat-o-Neshan')})]));
   document.querySelector('nav').style.visibility = gate ? 'hidden' : !mode ? (lang ? 'visible' : 'hidden') : my && !S.over ? 'visible' : 'hidden';
   clock();
   // وقتی کاربر مشغول تایپ یا کشیدن لغزنده است، پنل را عوض نکن
   if (!force && (touching || document.activeElement?.type === 'text')) return;
   const top = $('sheet').scrollTop;
-  const panel = gate ? gatePanel : !lang ? langPanel : !mode ? (mtab === 'shop' ? shopPanel : mtab === 'league' ? leaguePanel : menuPanel) : !S ? () => [hint(L('در حال اتصال…', 'Connecting…')), wide(L('بازگشت', 'Back'), menu, '')] : S.over ? overPanel : !my ? joinPanel
+  const panel = gate ? gatePanel : !lang ? langPanel : !mode ? (mtab === 'shop' ? shopPanel : mtab === 'league' ? leaguePanel : mtab === 'invite' ? invitePanel : menuPanel) : !S ? () => [hint(L('در حال اتصال…', 'Connecting…')), wide(L('بازگشت', 'Back'), menu, '')] : S.over ? overPanel : !my ? joinPanel
     : placing ? placingPanel : {map: mapPanel, friend: friendPanel, rank: rankPanel, chat: chatPanel, log: logPanel}[tab];
   $('sheet').replaceChildren(...panel().filter(Boolean));
   $('sheet').scrollTop = mode && tab === 'chat' && S?.my && !S.over ? $('sheet').scrollHeight : top;
@@ -970,8 +1159,24 @@ function select(id, move) {
   if (move) { rot = S.cells[id].lon; tilt = S.cells[id].lat; }
   nav(); document.activeElement?.blur(); $('sheet').scrollTop = 0; hud(true);
 }
+function trackChat() {
+  if (!S?.chat) return;
+  let changed = false;
+  ['all', 'ally'].forEach(ch => {
+    const ids = S.chat.filter(m => m.ch === ch).map(m => m.id), top = ids.length ? Math.max(...ids) : 0;
+    if (chatSeen[ch] === null) chatSeen[ch] = top;
+    if (tab === 'chat' && chatCh === ch && !S.over) chatSeen[ch] = top;
+    const n = S.chat.filter(m => m.ch === ch && !m.me && m.id > chatSeen[ch]).length;
+    if (n > unread[ch]) pop(L(ch === 'ally' ? 'پیام تازه از متحدها' : 'پیام تازه در چت', ch === 'ally' ? 'New message from allies' : 'New chat message'));
+    if (n !== unread[ch]) changed = true; unread[ch] = n;
+  });
+  const offers = Object.values(S.players || {}).filter(p => p.offered).length;
+  if (offers > offersN) pop(L('پیشنهاد دوستی تازه‌ای رسید', 'New alliance offer'));
+  if (offers !== offersN) changed = true; offersN = offers;
+  if (changed) nav();
+}
 function nav() {
-  const menuTabs = [['home', 'land', L('خانه', 'Home')], ['shop', 'gem', L('فروشگاه', 'Shop')], ['league', 'rank', L('لیگ و دعوت', 'League')]];
+  const menuTabs = [['home', 'land', L('خانه', 'Home')], ['shop', 'gem', L('فروشگاه', 'Shop')], ['league', 'rank', L('لیگ', 'League')], ['invite', 'friend', L('دعوت', 'Invite')]];
   const gameTabs = [['map', 'land', L('نقشه', 'Map')], ['friend', 'friend', L('دیپلماسی', 'Diplomacy')], ['rank', 'rank', L('رتبه‌بندی', 'Ranking')],
     ['chat', 'chat', L('چت', 'Chat')], ['log', 'log', L('گزارش‌ها', 'Reports')], ['menu', 'menu', L('منو', 'Menu')]];
   const tabs = mode ? gameTabs : menuTabs, cur = mode ? tab : mtab, bar = document.querySelector('nav');
@@ -979,9 +1184,9 @@ function nav() {
   bar.replaceChildren(...tabs.map(([id, icon, text]) => el('button', {className: cur === id ? 'on' : '', onclick: () => {
     if (!mode) { mtab = id; nav(); $('sheet').scrollTop = 0; hud(true); if (id !== 'home') profile(); return; }
     if (id === 'menu') return menu();
-    if (tab === id && id === 'map') { sel = null; zoom = 1; }
-    tab = id; placing = null; nav(); $('sheet').scrollTop = 0; hud(true);
-  }}, ico(icon), text)));
+    if (tab === id && id === 'map') { sel = null; zoom = ZOOM0; }
+    tab = id; placing = null; trackChat(); nav(); $('sheet').scrollTop = 0; hud(true);
+  }}, ico(icon), text, mode && ((id === 'chat' && unread.all + unread.ally > 0) || (id === 'friend' && offersN > 0)) ? el('i', {className: 'badge'}) : null)));
 }
 $('sheet').addEventListener('pointerdown', e => { if (e.target.type === 'range') touching = true; });
 addEventListener('pointerup', () => touching = false);
@@ -1013,7 +1218,7 @@ async function callNow(action, extra = {}) {
   if (!forMode) return false;
   try {
     const r = await fetch('/api', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({initData: tg?.initData || '', mode: forMode, lang, action, ...extra})});
+      body: JSON.stringify({initData: tg?.initData || '', mode: forMode, lang, action, room: forMode === 'friend' ? ROOM : undefined, ...extra})});
     const d = await r.json();
     if (forMode !== mode) return false;
     if (d.join) { gate = d.join; hud(true); return false; }
@@ -1022,10 +1227,11 @@ async function callNow(action, extra = {}) {
     if (action === 'view' && mine !== latest) return true;  // پاسخ قدیمی
     if (action === 'restart') { seenLog = null; sel = placing = null; effects.clear(); focused = false; tab = 'map'; nav(); }
     if (d.prize) prize = d.prize;
+    if (d.room) ROOM = d.room;
     absorb(d);
     clearTimeout(nextPoll);   // درست لحظه رسیدن نیروها دوباره از سرور می‌پرسیم
     if (d.marches?.length) nextPoll = setTimeout(() => call('view'), Math.max(250, Math.min(...d.marches.map(m => m.left)) * 1000 + 200));
-    S = d; S.at = (t0 + performance.now())/2;   // نیمه زمان رفت‌وبرگشت: تأخیر شبکه جهش ایجاد نکند
+    S = d; S.at = (t0 + performance.now())/2; trackChat();   // نیمه زمان رفت‌وبرگشت: تأخیر شبکه جهش ایجاد نکند
     if (prog.size > 60) prog.clear();
     if (P && d.gems !== undefined) P.gems = d.gems;
     (S?.marches || []).forEach(m => { if (m.kind === 'air' && !d.marches.some(x => x.id === m.id)) addGhost(m); });
@@ -1040,7 +1246,7 @@ async function callNow(action, extra = {}) {
 
 // ---------- لمس ----------
 const pointers = new Map(); let moved = 0;
-const clampZoom = z => Math.min(10, Math.max(.8, z));
+const clampZoom = z => Math.min(26, Math.max(.9, z));
 cv.onpointerdown = e => { lastTouch = performance.now(); document.activeElement?.blur(); cv.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); if (pointers.size === 1) moved = 0; };
 cv.onpointermove = e => {
   const old = pointers.get(e.pointerId); if (!old) return;
@@ -1056,7 +1262,7 @@ cv.onpointerup = e => {
   pointers.delete(e.pointerId);
   if (moved > 8 || !S || !shapes) return;
   const geo = unproject(e.clientX, e.clientY);
-  if (!geo) return;
+  if (!geo) { if (!placing && S?.my) { sel = null; selScar = null; tab = 'map'; nav(); hud(true); } return; }
   lastGeo = geo;
   if (placing) {
     placing.point = geo;
@@ -1075,6 +1281,7 @@ cv.onpointerup = e => {
     front.filter(c => at(c.lon, c.lat)[2] > 0).forEach(c => { const [x, y] = screen(at(c.lon, c.lat)), h = Math.hypot(x - e.clientX, y - e.clientY); if (h < dist) { dist = h; best = c.id; } });
   }
   if (best !== undefined && !S.over) select(best);
+  else if (!S.over) { sel = null; selScar = null; tab = 'map'; placing = null; nav(); hud(true); }   // اقیانوس: صفحه اول
 };
 cv.onwheel = e => { lastTouch = performance.now(); zoom = clampZoom(zoom * (1 - e.deltaY*.001)); };
 
