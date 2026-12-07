@@ -74,7 +74,8 @@ function draw(){
    <div class="card stat"><b>${fa(D.solo)}</b><span>تمرین فعال</span></div></div>
    <h2>رشد کاربران، ۱۴ روز اخیر</h2><div class="card"><div class="bars">${D.growth.map(g=>`<div style="height:${g[1]/mx*100}%"><i>${g[1]?fa(g[1]):""}</i></div>`).join("")}</div>
    <div class="axis">${D.growth.map(g=>`<span>${g[0].slice(3)}</span>`).join("")}</div></div>
-   <h2>برترین‌های لیگ</h2><div class="card">${D.top.map((t,i)=>`<div class="user"><span>${fa(i+1)}. ${esc(t[0]||t[1])}</span><span class="tag">${fa(t[1])}</span></div>`).join("")||'<span style="color:var(--mu)">هنوز کسی امتیاز ندارد</span>'}</div>`;
+   <h2>برترین‌های رتبه‌بندی</h2><div class="card">${D.top.map((t,i)=>`<div class="user"><span>${fa(i+1)}. ${esc(t[0]||t[1])}</span><span class="tag">${fa(t[1])}</span></div>`).join("")||'<span style="color:var(--mu)">هنوز کسی کاپ ندارد</span>'}</div>`;
+  const names=`<h2>تاریخچه نام‌ها</h2><div class="card">${(D.namelog||[]).map(n=>`<div class="user"><div>${esc(n.old||"—")} ← <b>${esc(n.new)}</b><small>${esc(n.id)}${n.username?" · @"+esc(n.username):""} · ${new Date(n.at*1000).toLocaleString("fa-IR")}</small></div></div>`).join("")||'<span style="color:var(--mu)">هنوز نامی ثبت نشده</span>'}</div>`;
   const users=`<div class="row"><input id="q" placeholder="جستجو: شناسه، نام یا نام‌کاربری" onkeydown="if(event.key==='Enter')find()"><button class="b fit" onclick="find()">جستجو</button></div><div class="card" id="ul"></div>`;
   const matches=m+`<h2>برندگان جایزه</h2><div class="card">${D.winners.map((w,i)=>`<div class="user"><div>${esc(w.country)}${w.place?` · نفر ${fa(w.place)}`:""}${w.usd?` · ${w.usd} دلار`:""}<small>${esc(w.id)}${w.username?" · @"+esc(w.username):""}</small></div>
     <button class="b s ${w.paid?"g":""}" onclick="act({action:'paid',index:${w.i}})">${w.paid?"پرداخت شد":"علامت پرداخت"}</button></div>`).join("")||'<span style="color:var(--mu)">هنوز برنده‌ای ثبت نشده</span>'}</div>`;
@@ -95,11 +96,11 @@ function draw(){
    <div class="row"><button class="b r s" onclick="if(confirm('مسدود دائم؟'))act({action:'report',report:'${r.id}',decision:'ban'})">مسدود دائم</button>
    <button class="b g s" onclick="act({action:'report',report:'${r.id}',decision:'mute'})">محدودیت چت ۲۴ ساعت</button>
    <button class="b g s" onclick="act({action:'report',report:'${r.id}',decision:'skip'})">بی‌اثر</button></div></div>`).join("")||'<div class="card" style="color:var(--mu)">گزارش بازی نیست.</div>'}`;
-  $("#app").innerHTML=`<section class="${tab=="reports"?"on":""}">${reports}</section><section class="${tab=="home"?"on":""}">${home}</section><section class="${tab=="users"?"on":""}">${users}</section><section class="${tab=="matches"?"on":""}">${matches}</section><section class="${tab=="tools"?"on":""}">${tools}</section>`;
+  $("#app").innerHTML=`<section class="${tab=="reports"?"on":""}">${reports}</section><section class="${tab=="home"?"on":""}">${home}</section><section class="${tab=="users"?"on":""}">${users}${names}</section><section class="${tab=="matches"?"on":""}">${matches}</section><section class="${tab=="tools"?"on":""}">${tools}</section>`;
   if(tab=="users")find(true)}
 let lastQ="";
 async function find(keep){const q=$("#q");if(!keep)lastQ=q.value;else q.value=lastQ;const j=await api({action:"users",q:lastQ});if(!j)return;
-  $("#ul").innerHTML=j.users.map(u=>`<div class="user"><div>${esc(u.name||"بدون نام")} ${u.banned?'<span class="tag bad">مسدود</span>':""}<small>${u.id}${u.username?" · @"+esc(u.username):""} · ${fa(u.gems)} جم · ${fa(u.points)} امتیاز · ${u.last<3600?"آنلاین":dur(u.last)+" پیش"}</small></div>
+  $("#ul").innerHTML=j.users.map(u=>`<div class="user"><div>${esc(u.name||"بدون نام")} ${u.banned?'<span class="tag bad">مسدود</span>':""}<small>${u.id}${u.username?" · @"+esc(u.username):""} · ${fa(u.gems)} جم · ${fa(u.points)} کاپ · ${u.last<3600?"آنلاین":dur(u.last)+" پیش"}</small></div>
    <div class="row fit" style="gap:6px"><button class="b g s" onclick="gem('${u.id}')">جم</button>${u.banned?`<button class="b s" onclick="act({action:'unban',id:'${u.id}'})">آزاد</button>`:`<button class="b r s" onclick="if(confirm('مسدود شود؟'))act({action:'ban',id:'${u.id}'})">مسدود</button>`}</div></div>`).join("")||'<span style="color:var(--mu)">کاربری پیدا نشد</span>'}
 function gem(id){const n=parseInt(prompt("تعداد جم (برای کسر منفی بنویس)","10"));if(n)act({action:"gems",id,n})}
 $("#tabs").onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b===e.target));draw()};
