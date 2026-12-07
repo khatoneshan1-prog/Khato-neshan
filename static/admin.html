@@ -44,7 +44,7 @@ button.b.g{background:#222b48}button.b.r{background:var(--bad)}button.b.s{paddin
 <main id="app"><div class="deny">در حال بارگذاری…</div></main>
 <nav class="tabs" id="tabs" hidden>
 <button data-t="home" class="on">نمای کلی</button><button data-t="users">کاربران</button>
-<button data-t="matches">مسابقه‌ها</button><button data-t="tools">ابزارها</button></nav>
+<button data-t="reports" id="rb">گزارش‌ها</button><button data-t="matches">مسابقه‌ها</button><button data-t="tools">ابزارها</button></nav>
 <script>
 const tg=window.Telegram&&Telegram.WebApp;tg&&(tg.ready(),tg.expand());
 let D=null,tab="home";
@@ -60,6 +60,7 @@ async function load(){const j=await api({action:"overview"});if(!j){$("#app").in
   D=j;$("#tabs").hidden=false;draw()}
 async function act(body,msg){const j=await api(body);if(j){if(j.users===undefined||typeof j.users==="number")D=j;if(j.note||msg)toast(j.note||msg);draw()}return j}
 function draw(){
+  const rb=$("#rb");if(rb)rb.textContent=D.reports.length?`گزارش‌ها (${fa(D.reports.length)})`:"گزارش‌ها";
   const m=D.matches.map(x=>`<div class="card"><div class="row"><b>${x.title}</b><span class="fit tag ${x.running?"ok":""}">${x.running?"در جریان":x.winner?"تمام شد":"منتظر"}</span></div>
    <div style="color:var(--mu);margin-top:4px">بازیکن انسانی: ${fa(x.players)}${x.left!=null?` · ${dur(x.left)} مانده`:""}${x.winner?` · برنده: ${esc(x.winner)}`:""}</div>
    ${x.running?`<button class="b r s" style="margin-top:10px" onclick="if(confirm('مسابقه همین الان تمام شود؟'))act({action:'endmatch',which:'${x.key}'})">پایان زودهنگام</button>`:""}</div>`).join("");
@@ -88,7 +89,13 @@ function draw(){
    <input id="fc" placeholder="@کانال یا شناسه عددی" style="margin-top:10px"><input id="fl" placeholder="لینک دعوت (فقط برای چت خصوصی)">
    <button class="b" onclick="act({action:'force_add',chat:$('#fc').value,link:$('#fl').value})">افزودن</button></div>
    <h2>پشتیبان</h2><div class="card"><button class="b g" onclick="act({action:'backup'})">فرستادن فایل پشتیبان به چت بات</button></div>`;
-  $("#app").innerHTML=`<section class="${tab=="home"?"on":""}">${home}</section><section class="${tab=="users"?"on":""}">${users}</section><section class="${tab=="matches"?"on":""}">${matches}</section><section class="${tab=="tools"?"on":""}">${tools}</section>`;
+  const reports=`${D.reports.map(r=>`<div class="card"><div class="row"><b>${esc(r.tname||r.target)}</b><span class="fit tag bad">${esc(r.mode)}</span></div>
+   <div style="color:var(--mu);font-size:12px">شناسه ${esc(r.target)} · گزارش‌دهنده ${esc(r.by)}</div>
+   <div style="margin:10px 0;padding:10px;background:#0b1020;border-radius:10px">«${esc(r.text)}»</div>
+   <div class="row"><button class="b r s" onclick="if(confirm('مسدود دائم؟'))act({action:'report',report:'${r.id}',decision:'ban'})">مسدود دائم</button>
+   <button class="b g s" onclick="act({action:'report',report:'${r.id}',decision:'mute'})">محدودیت چت ۲۴ ساعت</button>
+   <button class="b g s" onclick="act({action:'report',report:'${r.id}',decision:'skip'})">بی‌اثر</button></div></div>`).join("")||'<div class="card" style="color:var(--mu)">گزارش بازی نیست.</div>'}`;
+  $("#app").innerHTML=`<section class="${tab=="reports"?"on":""}">${reports}</section><section class="${tab=="home"?"on":""}">${home}</section><section class="${tab=="users"?"on":""}">${users}</section><section class="${tab=="matches"?"on":""}">${matches}</section><section class="${tab=="tools"?"on":""}">${tools}</section>`;
   if(tab=="users")find(true)}
 let lastQ="";
 async function find(keep){const q=$("#q");if(!keep)lastQ=q.value;else q.value=lastQ;const j=await api({action:"users",q:lastQ});if(!j)return;
