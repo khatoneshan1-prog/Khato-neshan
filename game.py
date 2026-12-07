@@ -11,7 +11,8 @@ VERSION = 7
 JOIN_WINDOW = 60            # مهلت ورود به مسابقه سریع
 # حالت‌ها: (طول مسابقه، ضریب کندی). همه زمان‌های پایین در ضریب ضرب می‌شوند.
 SPEED = {"solo": (15 * 60, 1.0),         # تمرین با ربات
-         "quick": (10 * 60, 0.65),       # آنلاین سریع، بدون جایزه
+         "quick": (15 * 60, 1.0),        # آنلاین سریع، بدون جایزه
+         "friend": (15 * 60, 1.0),       # بازی خصوصی با دوست، بقیه ربات
          "online": (24 * 3600, 5)}      # آنلاین ۲۴ ساعته جایزه‌دار
 TICK = 3                    # تولید سرباز و پول
 ROUND = 1                   # دور نبرد
@@ -28,7 +29,7 @@ SPACING = 1.4               # حداقل فاصله دو ساختمان (درج�
 BUILDINGS = {"barracks": 1500, "factory": 2000, "city": 3000, "treasury": 6000, "port": 4000, "defense": 5000,
              "airbase": 8000, "silo": 12000}
 MONEY_CAP, TREASURY_CAP, TREASURY_BONUS = 10000, 15000, 0.10    # سقف پول؛ هر خزانه سقف و درآمد را بالا می‌برد
-INCOME_MULT = {"solo": 1.0, "quick": 1.0, "online": 0.25}      # در مسابقه ۲۴ ساعته پول‌درآوردن سخت‌تر است
+INCOME_MULT = {"solo": 1.0, "quick": 1.0, "friend": 1.0, "online": 0.25}      # در مسابقه ۲۴ ساعته پول‌درآوردن سخت‌تر است
 DEFENSE_RANGE = 5.0                                              # شعاع پدافند (درجه)
 SCAR_SOLDIERS, SCAR_MONEY = 100, 500
 ATTACKS = {"land": (0, 6), "sea": (1000, 12), "air": (1500, 8)}    # هزینه، زمان
@@ -38,7 +39,7 @@ NEUTRAL_GARRISON = 120
 MILITIA = 50
 BARRACKS_GUARD = 150
 # سپر قابل خرید: (ثانیه، تعداد دفعات در هر مسابقه، قیمت به جم)
-SHIELD_ITEM = {"solo": (180, 1, 0), "quick": (180, 1, 5), "online": (7200, 1, 10)}
+SHIELD_ITEM = {"solo": (180, 1, 0), "friend": (180, 1, 0), "quick": (180, 1, 5), "online": (7200, 1, 10)}
 DEFENSE_RELOAD = 30
 PRISONERS = 10              # درصد نیروی بازنده که به برنده می‌پیوندد
 BOTS = 12
@@ -51,22 +52,33 @@ BOT_NAMES = ["آریا", "البرز", "سهند", "کارون", "دماوند",
 
 import re as _re
 
-_LONG_BAD = ["کصکش", "کسکش", "کسکیش", "جنده", "گایید", "گائید", "حرامزاده", "حرومزاده", "پفیوز", "دیوث", "کسشر", "کسخل",
-             "بیناموس", "مادرجنده", "کونی", "کیری", "کیرم", "کیرخر", "ریدم", "ریدی", "تخمی", "کوسکش", "کوسنن", "ننهجنده",
-             "ننتو", "مادرتو", "خارکس", "کسمادر", "لاشی", "گوزو", "fuck", "shit", "bitch", "dick", "pussy", "cunt", "asshole",
-             "nigg", "whore", "slut", "bastard", "porn", "sex"]
-_SHORT_BAD = {"کس", "کون", "کیر", "کص", "کوس", "عن", "گه", "سکس", "کصافت", "ننه", "خایه", "تخم", "گاییدن", "fck", "wtf"}
-_FIX = str.maketrans({"ي": "ی", "ك": "ک", "ۀ": "ه", "ة": "ه", "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "@": "a", "$": "s"})
+_LONG_BAD = ["کصکش", "کسکش", "کسکیش", "جنده", "گایید", "گایدم", "گایدی", "گایدن", "گائید", "حرامزاده", "حرومزاده", "پفیوز", "دیوث", "کسشر", "کسخل", "کصخل",
+             "کسمغز", "کصمغز", "بیناموس", "مادرجنده", "کونی", "کیری", "کیرم", "کیرخر", "کیرتو", "کونت", 
+             "کوسکش", "کوسنن", "ننهجنده", "ننتو", "مادرتو", "مادرقحبه", "قحبه", "فاحشه", "خارکس", "کسمادر", "لاشی", "گوزو",
+             "کونده", "کوصکش", "کسننه", "کسنن", "کصنن", "کیرمن", "خایمال", "ننهقحبه", "کسکن",
+             "koskesh", "kosnanat", "kosenanat", "jende", "kiram", "kirkhar", "madarjende", "kharkos", "gayid", "kiri", "kose",
+             "fuck", "shit", "bitch", "dick", "pussy", "cunt", "asshole", "nigg", "whore", "slut", "bastard", "porn", "motherf"]
+_SHORT_BAD = {"کس", "کون", "کیر", "کص", "کوس", "عن", "گه", "سکس", "خایه", "ریدم", "ریدی", "تخمی", "kir", "kos", "kon", "fck", "wtf", "sex", "ass"}
+_FIX = str.maketrans({"ي": "ی", "ك": "ک", "ۀ": "ه", "ة": "ه", "ڪ": "ک", "ی": "ی", "ئ": "ی", "ؤ": "و", "أ": "ا", "إ": "ا", "0": "o", "1": "i",
+                      "3": "e", "4": "a", "5": "s", "@": "a", "$": "s", "!": "i", "*": "", "۰": "o", "۱": "ا"})
 
 
 def profane(text):
-    """آیا متن فحش یا کلمه زشت دارد؟ (فارسی و انگلیسی؛ با شناسایی نویسه‌های شبیه‌سازی‌شده)"""
+    """فحش را حتی با فاصله، نقطه، نویسه‌های تکراری یا نویسه‌های شبیه (ک.یر، ک ی ر، کیییر، k1r) تشخیص می‌دهد."""
     t = str(text).lower().translate(_FIX)
     t = _re.sub(r"[\u200c\u200d\u064b-\u065f\u0640]", "", t)
-    words = _re.findall(r"[a-z\u0600-\u06ff]+", t)
-    squeezed = _re.sub(r"[^a-z\u0600-\u06ff]", "", t)
-    squeezed = _re.sub(r"(.)\1{2,}", r"\1", squeezed)
-    return any(w in squeezed for w in _LONG_BAD) or any(w in _SHORT_BAD for w in words)
+    parts = [w for w in _re.split(r"[^a-z\u0600-\u06ff]+", t) if w]
+    squeezed = _re.sub(r"(.)\1+", r"\1", "".join(parts))        # کیییر -> کیر
+    words, run = set(), ""
+    for w in parts:                   # حروف جداشده (ک ی ر / ک.یر) به هم می‌چسبند
+        w1 = _re.sub(r"(.)\1+", r"\1", w)
+        words.add(w1)
+        if len(w) <= 2:
+            run += w1
+            words.add(run)
+        else:
+            run = ""
+    return any(w in squeezed for w in _LONG_BAD) or bool(words & _SHORT_BAD)
 
 
 def tehran_midnight(now):
@@ -283,13 +295,17 @@ def join(s, uid, name, cell, now):
     check_cell(cell)
     if str(cell) in s["cells"] or part_of(s, cell) or any(b["cell"] == cell for b in s["battles"]):
         raise GameError("این سرزمین دیگر آزاد نیست")
-    if s["end"] is None:
+    if s["end"] is None and s["mode"] != "friend":
         s["end"] = now + length(s)
         s["next_bot"], s["next_treasure"] = now + BOT_STEP * pace(s), now + 20 * pace(s)
     if s["treasure"] and s["treasure"]["cell"] == cell:   # گنج هرگز زیر پای تازه‌وارد نیست
         spawn_treasure(s, avoid=cell)
     add_player(s, uid, name, cell, now)
     if s["mode"] == "solo" and not any(p["bot"] for p in s["players"].values()):
+        add_bots(s, now)
+    if s["mode"] == "friend" and s["end"] is None and sum(not p["bot"] for p in s["players"].values()) >= 2:
+        s["end"] = now + length(s)       # هر دو نفر آمدند: بازی شروع می‌شود و بقیه ربات‌اند
+        s["next_bot"], s["next_treasure"] = now + BOT_STEP * pace(s), now + 20 * pace(s)
         add_bots(s, now)
 
 
@@ -698,6 +714,9 @@ def fight(s, b, now):
     if b["a"] > 0:
         s["parts"].pop(str(cell), None)
         s["cells"][str(cell)] = uid
+        fin = s.setdefault("fin", [])   # برای نمایش تدریجی پایان فتح در گوشی‌ها
+        fin.append({"cell": cell, "uid": uid, "prev": owner, "entry": list(b["entry"]), "at": now})
+        del fin[:-12]
         joined = b["d0"] * PRISONERS // 100
         s["players"][uid]["soldiers"] += b["a"] + joined
         event(s, "capture", TILES[cell], now)
@@ -931,7 +950,8 @@ def view(s, uid, now):
     public = {i: {"name": p["name"], "size": sizes[i], "percent": percent(s, i),
                   "soldiers": p["soldiers"], "bot": p["bot"], "ci": p.get("ci", 0), "shield": p["shield"] > now,
                   "friend": pair(uid, i) in s["friends"], "offered": [i, uid] in s["offers"],
-                  "asked": [uid, i] in s["offers"]} for i, p in s["players"].items() if sizes[i] or i == s["winner"]}
+                  "asked": [uid, i] in s["offers"], "on": p["bot"] or now - p.get("seen", 0) < 90}
+              for i, p in s["players"].items() if sizes[i] or i == s["winner"]}
     return {
         "me": uid, "mode": s["mode"], "over": over,
         "left": None if s["end"] is None else max(0, s["end"] - now),
@@ -949,8 +969,10 @@ def view(s, uid, now):
                    "near": c in near, "guard": sum(guard(s, c))} for c, (lon, lat) in enumerate(TILES)],
         "buildings": [{**b, "owner": holder(s, b["cell"], b["lon"], b["lat"])} for b in s["buildings"]],
         "parts": [{"cell": int(c), "uid": p["uid"], "k": p["k"], "r": RADIUS[int(c)], "pts": order(int(c), p["entry"])}
-                  for c, p in s.setdefault("parts", {}).items()],
-        "marches": [{**{k: m[k] for k in ("id", "cell", "n", "kind", "route", "travel")}, "mine": m["from"] == uid,
+                  for c, p in s.setdefault("parts", {}).items()] +
+                 [{"cell": f["cell"], "uid": f["uid"], "k": len(POINTS[f["cell"]]), "r": RADIUS[f["cell"]], "pts": order(f["cell"], f["entry"]),
+                   "prev": f["prev"], "done": True} for f in s.get("fin", []) if now - f["at"] < 7 and str(f["cell"]) not in s["parts"]],
+        "marches": [{**{k: m[k] for k in ("id", "cell", "n", "kind", "route", "travel")}, "mine": m["from"] == uid, "uid": m["from"],
                      "enemy": s["cells"].get(str(m["cell"])) == uid and m["from"] != uid,
                      "who": s["players"][m["from"]]["name"], "left": max(0, m["at"] - now)} for m in s["marches"]],
         "battles": [{"cell": b["cell"], "a": b["a"], "d": b["d"],
