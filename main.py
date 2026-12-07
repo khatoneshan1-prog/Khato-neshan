@@ -2,6 +2,7 @@ import asyncio
 import json
 import math
 import os
+import random
 import re
 import time
 import urllib.request
@@ -11,7 +12,7 @@ import asyncpg
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (BotCommand, BotCommandScopeChat, BufferedInputFile, InlineKeyboardButton,
-                           InlineKeyboardMarkup, MenuButtonCommands, MenuButtonWebApp, Message, WebAppInfo)
+                           InlineKeyboardMarkup, LabeledPrice, MenuButtonCommands, MenuButtonWebApp, Message, WebAppInfo)
 from aiohttp import web
 
 import game
@@ -30,9 +31,12 @@ pool = None
 online = None          # مسابقه ۲۴ ساعته جایزه‌دار
 quick = None           # مسابقه سریع ۱۰ دقیقه‌ای
 solo = {}              # تمرین با ربات: uid -> (state, آخرین استفاده)
-meta = {"users": {}, "banned": [], "waiting": [], "backup_day": "", "winners": [], "rate": None, "force": [], "prizes": [1, 0, 0]}
+rooms = {}             # بازی با دوست: کد اتاق -> (state, آخرین استفاده)
+BOT_NAME = ""
+meta = {"users": {}, "banned": [], "waiting": [], "backup_day": "", "winners": [], "rate": None, "force": [], "prizes": [1, 0, 0], "reports": [], "paid_ids": []}
 ADMIN_URL = os.environ["WEBAPP_URL"].rstrip("/") + "/admin"
-RATE_URL = os.getenv("RATE_URL", "https://alanchand.com/")
+RATE_URL = os.getenv("RATE_URL", "https://arzdigital.com/currencies/united-states-dollar/")
+RATE_FALLBACK = ["https://alanchand.com/"]
 saved = {}             # آخرین نسخه ذخیره‌شده هر کلید
 LINE = "──────────────"
 WELCOME = (
@@ -76,9 +80,10 @@ HELP_EN = ("<b>How to play</b>\n" + LINE + "\n\n"
            "• Every match earns league points\n\n/profile my account   ·   /invite invite a friend")
 
 
-def keyboard(lang, admin=False):
+def keyboard(lang, admin=False, room=None):
     en = lang == "en"
-    rows = [[InlineKeyboardButton(text="Enter the battlefield" if en else "ورود به میدان نبرد", web_app=WebAppInfo(url=URL))],
+    play = URL + (f"?room={room}" if room else "")
+    rows = [[InlineKeyboardButton(text=("Join the game" if en else "ورود به بازی دوستت") if room else "Enter the battlefield" if en else "ورود به میدان نبرد", web_app=WebAppInfo(url=play))],
             [InlineKeyboardButton(text="Shop and league" if en else "فروشگاه و لیگ", web_app=WebAppInfo(url=URL)),
              InlineKeyboardButton(text="Guide" if en else "راهنما", callback_data="help")]]
     if admin:
@@ -109,6 +114,10 @@ async def start(m: Message, command: CommandObject):
     if new and code.startswith("ref_") and code[4:] != uid and code[4:] in meta["users"]:
         meta["users"][uid]["ref_by"] = code[4:]   # پاداش وقتی پرداخت می‌شود که دوست واقعاً وارد بازی شود
     lang = lang_of(m.from_user.id)  # قبل از انتخاب زبان، هر دو متن
+    if code.startswith("room_") and code[5:].isalnum():   # دعوت به بازی خصوصی
+        text = ("Your friend invited you to a private match. Bots fill the rest of the map." if lang == "en"
+                else "دوستت تو را به یک بازی خصوصی دعوت کرده است. بقیه کشورها ربات هستند.\nدکمه زیر را بزن و کشورت را انتخاب کن.")
+        return await m.answer(text, reply_markup=keyboard(lang, False, code[5:]))
     body = WELCOME_EN if lang == "en" else WELCOME if lang == "fa" else f"{WELCOME}\n\n{WELCOME_EN}"
     await m.answer(body, reply_markup=keyboard(lang, m.from_user.id == ADMIN), parse_mode="HTML")
 
@@ -117,6 +126,32 @@ async def start(m: Message, command: CommandObject):
 async def help_(m: Message):
     lang = lang_of(m.from_user.id)
     await m.answer(HELP_EN if lang == "en" else HELP, reply_markup=keyboard(lang), parse_mode="HTML")
+
+
+@dp.pre_checkout_query()
+async def pre_checkout(q):
+    parts = (q.invoice_payload or "").split(":")
+    await q.answer(ok=len(parts) == 3 and parts[0] == "gems" and parts[2] in PACKS and parts[1] == str(q.from_user.id),
+                   error_message="پرداخت معتبر نیست")
+
+
+@dp.message(F.successful_payment)
+async def paid_gems(m: Message):
+    pay = m.successful_payment
+    _, uid, pack = pay.invoice_payload.split(":")
+    if pay.telegram_payment_charge_id in meta["paid_ids"] or pack not in PACKS:
+        return
+    meta["paid_ids"] = (meta["paid_ids"] + [pay.telegram_payment_charge_id])[-500:]
+    info = meta["users"].setdefault(uid, {"first": time.time(), "last": time.time()})
+    info["gems"] = info.get("gems", 0) + PACKS[pack][0]
+    await save()
+    en = lang_of(uid) == "en"
+    await m.answer(f"{PACKS[pack][0]} gems added to your account. Thank you!" if en else f"{PACKS[pack][0]} جم به حسابت اضافه شد. ممنون از حمایتت!")
+    if ADMIN:
+        try:
+            await bot.send_message(ADMIN, f"خرید جم: کاربر {uid}، بسته {PACKS[pack][0]} جم، {PACKS[pack][1]} ستاره")
+        except Exception:
+            pass
 
 
 @dp.message(Command("profile"))
@@ -241,18 +276,33 @@ async def forcejoin(m: Message, command: CommandObject):
 
 # ---------- قیمت دلار و جایزه ----------
 def read_rate(html):
-    """اولین «قیمت دلار ... تومان» صفحه را پیدا می‌کند."""
-    found = re.search(r"قیمت دلار[^<>\"]{0,80}?([0-9۰-۹][0-9۰-۹,٬]{4,10})\s*تومان", html)
-    if not found:
-        return None
-    value = int(re.sub(r"[,٬]", "", found[1]))  # int ارقام فارسی را هم می‌خواند
-    return value if 50_000 <= value <= 5_000_000 else None
+    """قیمت دلار به تومان را از صفحه بیرون می‌کشد (تومان یا ریال، متن یا JSON)."""
+    digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٬،", "0123456789,,")
+    text = html.translate(digits)
+    candidates = [int(f[1].replace(",", "")) for f in re.finditer(r"قیمت دلار[^<>\"]{0,80}?([0-9][0-9,]{4,10})\s*تومان", text)]
+    for found in re.finditer(r"([0-9][0-9,]{4,11})\s*(?:<[^>]{0,40}>\s*){0,3}(تومان|ریال)", text):
+        value = int(found[1].replace(",", ""))
+        candidates.append(value // 10 if found[2] == "ریال" else value)
+    for found in re.finditer(r"(?:toman|irt|price_irt|priceToman|price)[\"']?\s*[:=]\s*[\"']?([0-9][0-9,.]{4,11})", text, re.I):
+        try:
+            candidates.append(int(float(found[1].replace(",", ""))))
+        except ValueError:
+            pass
+    return next((v for v in candidates if 50_000 <= v <= 3_000_000), None)
 
 
 def download_rate():
-    req = urllib.request.Request(RATE_URL, headers={"User-Agent": "Mozilla/5.0 (khatoneshan-game)"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return read_rate(r.read().decode("utf-8", "ignore"))
+    for url in [RATE_URL] + RATE_FALLBACK:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (khatoneshan-game)", "Accept-Language": "fa,en"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                value = read_rate(r.read().decode("utf-8", "ignore"))
+            if value:
+                return value
+            print("rate: price not found on", url)
+        except Exception as e:
+            print("rate failed:", url, repr(e))
+    return None
 
 
 async def refresh_rate():
@@ -472,6 +522,7 @@ async def save():
     async with lock:
         items = [("online", json.dumps(online)), ("quick", json.dumps(quick)), ("meta", json.dumps(meta))]
         items += [(f"solo:{uid}", json.dumps(s)) for uid, (s, _) in solo.items()]
+        items += [(f"room:{code}", json.dumps(s)) for code, (s, _) in rooms.items()]
         for key, data in items:
             await put(key, data)
 
@@ -495,13 +546,17 @@ async def notify(notes):
 
 
 ACTIONS = ("view", "join", "build", "attack", "strike", "reinforce", "retreat", "friend", "decline", "break", "restart",
-           "shield", "say", "liberate")
+           "shield", "say", "liberate", "report", "room_new")
 
 # ---------- جم، فروشگاه، لیگ، دعوت ----------
 LEAGUES = [0, 100, 300, 700, 1500]                      # برنز، نقره، طلا، الماس، افسانه
 POINTS = [30, 20, 12, 8, 8, 8, 8, 8, 8, 8]              # امتیاز رتبه‌های ۱ تا ۱۰؛ بقیه ۲
 SHOP = {"pat_stripes": 15, "pat_dots": 15, "pat_grid": 20, "pat_waves": 20, "pat_chevron": 25, "pat_stars": 30,
-        "col_gold": 12, "col_crimson": 12, "col_emerald": 12, "col_violet": 12, "col_cyan": 12, "col_rose": 12}
+        "col_gold": 12, "col_crimson": 12, "col_emerald": 12, "col_violet": 12, "col_cyan": 12, "col_rose": 12,
+        "glow_neon": 40, "glow_fire": 40, "glow_gold": 40, "glow_royal": 40,
+        "crest_crown": 35, "crest_star": 35, "crest_flame": 35, "crest_skull": 35,
+        "trail_blue": 30, "trail_green": 30, "trail_gold": 30, "trail_pink": 30}
+PACKS = {"g100": (100, 50), "g300": (300, 140), "g700": (700, 300), "g1600": (1600, 650)}   # جم و بهای آن به ستاره تلگرام
 REF_GEMS, REF_FRIEND_GEMS, REF_LIMIT = 5, 3, 30
 top_cache = [0, []]
 
@@ -528,7 +583,7 @@ def claim_daily(info, now):
 
 def settle(s):
     """پایان مسابقه آنلاین: امتیاز لیگ و جم به هر بازیکن واقعی (فقط یک بار)."""
-    if s["mode"] == "solo" or s["winner"] is None or s.get("settled"):
+    if s["mode"] in ("solo", "friend") or s["winner"] is None or s.get("settled"):
         return []
     s["settled"] = True
     order = game.ranking(s)
@@ -579,6 +634,83 @@ def board(now):
     return top_cache[1]
 
 
+def report_message(s, uid, mode, msg_id, now):
+    """بازیکن پیام چت یک نفر دیگر را گزارش می‌کند؛ ادمین در بات و پنل می‌بیند."""
+    msg = next((c for c in s.get("chat", []) if str(c["id"]) == msg_id), None)
+    if not msg or msg["uid"] == uid or str(msg["uid"]).startswith("bot"):
+        raise game.GameError("پیام پیدا نشد")
+    key = f"{uid}|{mode}|{msg['id']}|{msg['text'][:24]}"
+    if any(r.get("key") == key for r in meta["reports"]):
+        raise game.GameError("این پیام را قبلاً گزارش کرده‌ای")
+    sender = s["players"].get(msg["uid"], {})
+    report = {"id": f"{int(now)}{random.randrange(100, 999)}", "by": uid, "target": msg["uid"], "text": msg["text"], "mode": mode,
+              "at": int(now), "status": "open", "key": key, "tname": sender.get("name", "")}
+    meta["reports"].append(report)
+    del meta["reports"][:-300]
+    asyncio.create_task(notify_report(report))
+
+
+def report_line(r):
+    target = meta["users"].get(r["target"], {})
+    reporter = meta["users"].get(r["by"], {})
+    return (f"<b>گزارش تخلف در چت</b>\n{LINE}\n"
+            f"متخلف: {esc(r.get('tname') or target.get('name', ''))} (<code>{r['target']}</code>)\n"
+            f"گزارش‌دهنده: {esc(reporter.get('name', ''))}\n"
+            f"بازی: {r['mode']}\n\n«{esc(r['text'])}»")
+
+
+def esc(text):
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+async def notify_report(r):
+    if not ADMIN:
+        return
+    rows = [[InlineKeyboardButton(text="مسدود دائم", callback_data=f"rp:{r['id']}:ban"),
+             InlineKeyboardButton(text="محدودیت چت ۲۴ ساعت", callback_data=f"rp:{r['id']}:mute")],
+            [InlineKeyboardButton(text="بی‌اثر", callback_data=f"rp:{r['id']}:skip"),
+             InlineKeyboardButton(text="پنل مدیریت", web_app=WebAppInfo(url=ADMIN_URL))]]
+    try:
+        await bot.send_message(ADMIN, report_line(r), parse_mode="HTML", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    except Exception as e:
+        print("report notify failed:", e)
+
+
+DECISIONS = {"ban": "کاربر مسدود شد", "mute": "چت کاربر ۲۴ ساعت محدود شد", "skip": "گزارش بی‌اثر شد"}
+
+
+async def decide_report(rid, decision):
+    report = next((r for r in meta["reports"] if r["id"] == rid), None)
+    if not report or decision not in DECISIONS:
+        return "گزارش پیدا نشد"
+    if report["status"] != "open":
+        return "این گزارش قبلاً بررسی شده است"
+    report["status"] = decision
+    target = report["target"]
+    if decision == "ban" and not target.startswith("bot") and target != str(ADMIN):
+        await do_ban(target)
+    elif decision == "mute":
+        meta["users"].setdefault(target, {"first": time.time(), "last": time.time()})["mute"] = int(time.time()) + 86400
+        await dm(target, "به‌خاطر گزارش تخلف، چت تو ۲۴ ساعت محدود شد.", "Your chat is restricted for 24 hours after a report.")
+    await save()
+    if decision != "skip":
+        await dm(report["by"], "گزارشت بررسی شد و اقدام لازم انجام شد. ممنون!", "Your report was reviewed and handled. Thanks!")
+    return DECISIONS[decision]
+
+
+@dp.callback_query(F.data.startswith("rp:"))
+async def report_button(c):
+    if c.from_user.id != ADMIN:
+        return await c.answer()
+    _, rid, decision = c.data.split(":")
+    result = await decide_report(rid, decision)
+    try:
+        await c.message.edit_text(c.message.html_text + f"\n\n<b>نتیجه:</b> {result}", parse_mode="HTML")
+    except Exception:
+        pass
+    await c.answer(result)
+
+
 def claim_nick(uid, info, name):
     """نام بازی یک‌بار انتخاب می‌شود؛ نباید فحش یا تکراری باشد."""
     name = " ".join(str(name).split())[:20]
@@ -597,7 +729,7 @@ async def profile_api(request: web.Request):
         user = verify(body.get("initData", ""), TOKEN)
         action, item, slot = body.get("action") or "view", str(body.get("item") or ""), str(body.get("slot") or "")
         lang = "en" if body.get("lang") == "en" else "fa"
-        if action not in ("view", "buy", "equip", "rename"):
+        if action not in ("view", "buy", "equip", "rename", "gems"):
             raise ValueError
     except (ValueError, TypeError, AttributeError):
         return web.json_response({"error": "درخواست نامعتبر / Invalid request"}, status=400)
@@ -615,7 +747,7 @@ async def profile_api(request: web.Request):
         info = meta["users"].setdefault(uid, {"first": now, "last": now})
         info["last"], info["lang"], info["username"] = int(now), lang, user.get("username", "")
         info["name"] = info.get("nick") or user.get("first_name", "")
-        claimed, error = claim_daily(info, now), None
+        claimed, error, invoice = claim_daily(info, now), None, None
         owned, skin = info.setdefault("owned", []), info.setdefault("skin", {})
         if action == "buy":
             if item not in SHOP:
@@ -627,7 +759,19 @@ async def profile_api(request: web.Request):
             else:
                 info["gems"] -= SHOP[item]
                 owned.append(item)
-                skin[item[:3]] = item  # خریدن، همان لحظه هم می‌پوشاند
+                skin[item.split("_")[0][:4]] = item  # خریدن، همان لحظه هم می‌پوشاند
+        elif action == "gems":
+            if item not in PACKS:
+                error = "این بسته وجود ندارد"
+            else:
+                try:
+                    gems, stars = PACKS[item]
+                    invoice = await bot.create_invoice_link(
+                        title=f"{gems} جم", description=f"{gems} جم برای خط‌ونشان", payload=f"gems:{uid}:{item}", provider_token="",
+                        currency="XTR", prices=[LabeledPrice(label=f"{gems} جم", amount=stars)])
+                except Exception as e:
+                    print("invoice failed:", e)
+                    error = "پرداخت الان در دسترس نیست"
         elif action == "rename":
             try:
                 claim_nick(uid, info, item)
@@ -637,13 +781,13 @@ async def profile_api(request: web.Request):
             if item and item not in owned:
                 error = "اول آن را بخر"
             elif item:
-                skin[item[:3]] = item
+                skin[item.split("_")[0][:4]] = item
             else:
                 skin.pop(slot, None)
         points, rows = info.get("points", 0), board(now)
         data = {"gems": info.get("gems", 0), "streak": info.get("streak", 0), "points": points, "league": league_of(points),
                 "next": next((n for n in LEAGUES if n > points), None), "owned": owned, "skin": skin, "refs": info.get("refs", 0),
-                "wins": info.get("wins", 0), "shop": SHOP, "claimed": claimed, "nick": info.get("nick", ""),
+                "wins": info.get("wins", 0), "shop": SHOP, "packs": PACKS, "invoice": invoice if action == "gems" and not error else None, "claimed": claimed, "nick": info.get("nick", ""),
                 "rank": 1 + sum(r[0] > points for r in rows) if points else None,
                 "top": [[r[1], r[0], league_of(r[0])] for r in rows[:10]],
                 "link": f"https://t.me/{username}?start=ref_{uid}", "ref_gems": REF_GEMS}
@@ -687,7 +831,7 @@ async def api(request: web.Request):
         a = {"n": int(body.get("n") or 0), "cell": int(body.get("cell") or 0), "other": str(body.get("other")),
              "kind": str(body.get("kind")), "name": str(body.get("name") or ""),
              "lon": float(body.get("lon") or 0), "lat": float(body.get("lat") or 0)}
-        if action not in ACTIONS or mode not in ("solo", "quick", "online") or not all(map(math.isfinite, (a["lon"], a["lat"]))):
+        if action not in ACTIONS or mode not in ("solo", "quick", "online", "friend") or not all(map(math.isfinite, (a["lon"], a["lat"]))):
             raise ValueError
     except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
         return web.json_response({"error": "درخواست نامعتبر / Invalid request"}, status=400)
@@ -711,9 +855,23 @@ async def api(request: web.Request):
             data = await pool.fetchval("SELECT data FROM kv WHERE key=$1", f"solo:{uid}")
             if data and json.loads(data).get("v") == game.VERSION:
                 solo[uid] = (json.loads(data), now)
-        s = online if mode == "online" else quick if mode == "quick" else solo.get(uid, (None, 0))[0]
+        code = str(body.get("room") or "")[:12]
+        if mode == "friend":
+            if action == "room_new":
+                code = "".join(random.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))
+                s = game.new_state("friend")
+                s["code"], s["host"] = code, uid
+            else:
+                s = rooms.get(code, (None, 0))[0]
+                if s is None and code.isalnum():
+                    data = await pool.fetchval("SELECT data FROM kv WHERE key=$1", f"room:{code}")
+                    s = json.loads(data) if data else None
+                if s is None:
+                    return web.json_response({"error": i18n.text("این اتاق پیدا نشد", lang)})
+        else:
+            s = online if mode == "online" else quick if mode == "quick" else solo.get(uid, (None, 0))[0]
         # تمرین را هر وقت بخواهی از نو شروع می‌کنی؛ آنلاین فقط بعد از پایان
-        if s is None or (action == "restart" and (mode == "solo" or s["winner"] is not None)):
+        if mode != "friend" and (s is None or (action == "restart" and (mode == "solo" or s["winner"] is not None))):
             s = game.new_state(mode)
             if mode == "online":
                 game.schedule_nightly(s, now)
@@ -724,13 +882,22 @@ async def api(request: web.Request):
         try:
             if uid in s["players"]:
                 game.produce(s, uid, now)
-            if action == "shield":
+                s["players"][uid]["seen"] = now
+            if action == "room_new":
+                pass
+            elif action == "report":
+                report_message(s, uid, mode, a["other"], now)
+            elif action == "shield":
                 cost = game.SHIELD_ITEM[mode][2]
                 if info.get("gems", 0) < cost:
                     raise game.GameError("جم کافی نداری")
                 game.shield(s, uid, now)
                 info["gems"] = info.get("gems", 0) - cost
             else:
+                if action == "say" and info.get("mute", 0) > now:
+                    raise game.GameError("چت تو موقتاً محدود شده است")
+                if action == "join" and mode == "friend" and uid not in s["players"] and sum(not p["bot"] for p in s["players"].values()) >= 2:
+                    raise game.GameError("این اتاق پر است")
                 if action == "join":   # نام بازی فقط یک‌بار گرفته می‌شود
                     if info.get("nick"):
                         a["name"] = info["nick"]
@@ -751,12 +918,20 @@ async def api(request: web.Request):
             online = s
         elif mode == "quick":
             quick = s
+        elif mode == "friend":
+            rooms[s["code"]] = (s, now)
+            notes = []
         else:
             solo[uid] = (s, now)
             notes = []
         result = {"error": i18n.text(error, lang)} if error else i18n.view(game.view(s, uid, now), lang)
         if mode == "online" and not error:
             result["prize"] = prize()
+        if not error and mode == "friend":
+            result["room"] = s["code"]
+            result["host"] = s["host"] == uid
+            result["humans"] = sum(not p["bot"] for p in s["players"].values())
+            result["link"] = f"https://t.me/{BOT_NAME}?start=room_{s['code']}"
         if not error:
             result["gems"] = info.get("gems", 0)
             result["skins"] = {i: meta["users"][i]["skin"] for i in result["players"] if meta["users"].get(i, {}).get("skin")}
@@ -801,7 +976,7 @@ def overview(now):
             "gems": sum(u.get("gems", 0) for u in users), "waiting": len(meta["waiting"]), "solo": len(solo),
             "growth": [[tehran_day(now - 86400 * i)[5:], per_day.get(tehran_day(now - 86400 * i), 0)] for i in range(13, -1, -1)],
             "matches": [match("prize", "مسابقه ۲۴ ساعته", online), match("quick", "مسابقه سریع", quick)],
-            "rate": prize(), "prizes": (list(meta.get("prizes") or [1]) + [0, 0, 0])[:3], "force": meta["force"], "winners": [{**w, "i": i} for i, w in reversed(list(enumerate(meta["winners"]))[-30:])],
+            "reports": [r for r in reversed(meta["reports"]) if r["status"] == "open"][:30], "rate": prize(), "prizes": (list(meta.get("prizes") or [1]) + [0, 0, 0])[:3], "force": meta["force"], "winners": [{**w, "i": i} for i, w in reversed(list(enumerate(meta["winners"]))[-30:])],
             "top": [[r[1], r[0]] for r in board(now)[:5]]}
 
 
@@ -885,6 +1060,8 @@ async def adminapi(request: web.Request):
         elif value.isdigit():
             meta["rate"] = {"value": int(value), "at": int(now), "manual": True}
         note = "قیمت دلار به‌روز شد"
+    elif action == "report":
+        note = await decide_report(str(body.get("report") or ""), str(body.get("decision") or ""))
     elif action == "prizes":
         try:
             values = [max(0.0, round(float(x), 2)) for x in (list(body.get("values") or []) + [0, 0, 0])[:3]]
@@ -958,6 +1135,8 @@ async def ticker():
                 for uid in [u for u, (_, used) in solo.items() if now - used > 1800]:
                     del solo[uid]
                     saved.pop(f"solo:{uid}", None)
+                for code in [c for c, (_, used) in rooms.items() if now - used > 3600]:
+                    del rooms[code]
             day = time.strftime("%Y-%m-%d", time.gmtime(now + 12600))       # وقت تهران
             if ADMIN and time.gmtime(now + 12600).tm_hour == 2 and meta["backup_day"] != day:
                 await send_backup()
@@ -968,7 +1147,8 @@ async def ticker():
 
 
 async def main():
-    global pool, online, quick
+    global pool, online, quick, BOT_NAME
+    BOT_NAME = (await bot.me()).username
     await asyncio.to_thread(world.download)  # مرزهای واقعی
     pool = await asyncpg.create_pool(DB)
     await pool.execute("CREATE TABLE IF NOT EXISTS world (id int PRIMARY KEY, data text NOT NULL)")
