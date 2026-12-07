@@ -727,6 +727,10 @@ def fight(s, b, now):
             s["players"][uid]["money"] += prize
             s["treasure"] = None
             tell(s, uid, f"گنج را به دست آوردی: {money_text(prize)} دلار.")
+            if s["mode"] in ("online", "quick") and random.random() < 0.03:   # گاهی در گنج جم هم هست (کم‌یاب)
+                bonus = random.randint(1, 3)
+                s.setdefault("gem_drops", []).append([uid, bonus])
+                tell(s, uid, f"در گنج {bonus} جم هم پیدا کردی.")
     else:
         end_defense(s, b)
         joined = b["a0"] * PRISONERS // 100
