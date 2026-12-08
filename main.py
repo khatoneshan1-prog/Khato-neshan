@@ -43,7 +43,7 @@ WELCOME = (
     "⚔️ <b>𓆩 خط‌ونشان 𓆪</b>\n┈┈┈┈┈┈┈┈┈┈\n"
     "🌍 نبرد قلمرو روی کره زمین\n\n"
     "⌖ تصاحب کشور و ساخت زیرساخت\n"
-    "⚙️ تمرین با ربات‌ها و رقابت آنلاین\n"
+    "⚙️ مسابقه سریع ۱۵ دقیقه‌ای و رقابت آنلاین\n"
     "🏆 مسابقه ۲۴ ساعته با جایزه دلاری\n"
     "💎 دریافت جم رایگان روزانه\n\n"
     "┈┈┈┈┈┈┈┈┈┈\n⚔️ برای شروع، دکمه زیر را بزن."
@@ -51,8 +51,7 @@ WELCOME = (
 HELP = (
     "<b>راهنمای خط‌ونشان</b>\n" + LINE + "\n\n"
     "<b>حالت‌های بازی</b>\n"
-    "• تمرین با ربات: ۱۵ دقیقه، هر وقت خواستی\n"
-    "• مسابقه سریع آنلاین: ۱۵ دقیقه، بدون جایزه\n"
+    "• مسابقه سریع: ۱۵ دقیقه، بدون جایزه، هر وقت خواستی\n"
     "• مسابقه ۲۴ ساعته: جایزه ۱ دلار برای نفر اول، ورود وسط بازی آزاد\n\n"
     "<b>پایه‌های بازی</b>\n"
     "• زیرساخت: نوعش را انتخاب کن و جایش را روی خاک خودت لمس کن\n"
@@ -115,7 +114,7 @@ async def start(m: Message, command: CommandObject):
     lang = lang_of(m.from_user.id)  # قبل از انتخاب زبان، هر دو متن
     if code.startswith("room_") and code[5:].isalnum():   # دعوت به بازی خصوصی
         text = ("Your friend invited you to a private match. Bots fill the rest of the map." if lang == "en"
-                else "دوستت تو را به یک بازی خصوصی دعوت کرده است. بقیه کشورها ربات هستند.\nدکمه زیر را بزن و کشورت را انتخاب کن.")
+                else "دوستت تو را به یک بازی خصوصی دعوت کرده است.\nدکمه زیر را بزن و کشورت را انتخاب کن.")
         return await m.answer(text, reply_markup=keyboard(lang, False, code[5:]))
     body = WELCOME_EN if lang == "en" else WELCOME if lang == "fa" else f"{WELCOME}\n\n{WELCOME_EN}"
     await m.answer(body, reply_markup=keyboard(lang, m.from_user.id == ADMIN), parse_mode="HTML")
@@ -556,7 +555,7 @@ SHOP = {"pat_stripes": 15, "pat_dots": 15, "pat_grid": 20, "pat_waves": 20, "pat
         "glow_neon": 40, "glow_fire": 40, "glow_gold": 40, "glow_royal": 40, "glow_emerald": 45, "glow_ice": 45, "glow_crimson": 45,
         "crest_crown": 35, "crest_star": 35, "crest_flame": 35, "crest_skull": 35, "crest_diamond": 50, "crest_bolt": 40,
         "trail_blue": 30, "trail_green": 30, "trail_gold": 30, "trail_pink": 30, "trail_ice": 40, "trail_violet": 40, "trail_inferno": 55}
-PACKS = {"g10": (10, 8), "g30": (30, 20), "g100": (100, 60), "g300": (300, 160), "g700": (700, 330)}   # جم و بهای آن به ستاره تلگرام
+PACKS = {"g10": (10, 5), "g30": (30, 15), "g100": (100, 50), "g300": (300, 150), "g700": (700, 350)}   # جم و بهای آن به ستاره تلگرام
 REF_GEMS, REF_FRIEND_GEMS, REF_LIMIT = 3, 2, 30
 NICK_COST = 20      # بار دوم به بعد تغییر نام جم می‌خواهد
 top_cache = [0, []]
@@ -817,7 +816,8 @@ async def profile_api(request: web.Request):
                 "next": next((n for n in LEAGUES if n > points), None), "owned": owned, "skin": skin, "refs": info.get("refs", 0),
                 "wins": info.get("wins", 0), "shop": SHOP, "packs": PACKS, "invoice": invoice if action == "gems" and not error else None, "claimed": claimed, "nick": info.get("nick", ""),
                 "rank": 1 + sum(r[0] > points for r in rows) if points else None,
-                "top": [[r[1], r[0], league_of(r[0]), now - meta["users"][r[2]].get("last", 0) < 90, r[2] == uid] for r in rows[:30]],
+                "top": [[r[1], r[0], league_of(r[0]), (now - meta["users"][r[2]].get("last", 0) < 90) if meta.get("presence") else None, r[2] == uid] for r in rows[:100]],
+                "first": info.get("first"), "renames": info.get("renames", 0), "refs": info.get("refs", 0), "streak": info.get("streak", 0),
                 "rename_cost": 0 if not info.get("nick") or info.get("renames", 0) < 1 else NICK_COST,
                 "link": f"https://t.me/{username}?start=ref_{uid}", "ref_gems": REF_GEMS}
     if action == "buy" and not error:
@@ -904,10 +904,12 @@ async def api(request: web.Request):
             s = game.new_state(mode)
             if mode == "online":
                 game.schedule_nightly(s, now)
+        game.PRESENCE = bool(meta.get("presence"))
         game.resolve(s, now)
         drain_gems(s)
         settled = settle(s)
         error = None
+        late = False
         paid = None
         try:
             if uid in s["players"]:
@@ -939,7 +941,7 @@ async def api(request: web.Request):
             if action == "join":
                 paid = pay_referral(uid)
         except game.LateJoin as e:
-            error = str(e)
+            error, late = str(e), True
             if uid not in meta["waiting"]:  # فقط مسابقه سریع
                 meta["waiting"].append(uid)
         except game.GameError as e:
@@ -955,7 +957,7 @@ async def api(request: web.Request):
         else:
             solo[uid] = (s, now)
             notes = []
-        result = {"error": i18n.text(error, lang)} if error else i18n.view(game.view(s, uid, now), lang)
+        result = {"error": i18n.text(error, lang), "late": late} if error else i18n.view(game.view(s, uid, now), lang)
         if mode == "online" and not error:
             result["prize"] = prize()
         if not error and mode == "friend":
@@ -1010,7 +1012,7 @@ def overview(now):
             "namelog": list(reversed(meta.get("namelog", [])[-30:])),
             "growth": [[tehran_day(now - 86400 * i)[5:], per_day.get(tehran_day(now - 86400 * i), 0)] for i in range(13, -1, -1)],
             "matches": [match("prize", "مسابقه ۲۴ ساعته", online), match("quick", "مسابقه سریع", quick)],
-            "reports": [r for r in reversed(meta["reports"]) if r["status"] == "open"][:30], "rate": prize(), "prizes": (list(meta.get("prizes") or [1]) + [0, 0, 0])[:3], "force": meta["force"], "winners": [{**w, "i": i} for i, w in reversed(list(enumerate(meta["winners"]))[-30:])],
+            "reports": [r for r in reversed(meta["reports"]) if r["status"] == "open"][:30], "rate": prize(), "presence": bool(meta.get("presence")), "prizes": (list(meta.get("prizes") or [1]) + [0, 0, 0])[:3], "force": meta["force"], "winners": [{**w, "i": i} for i, w in reversed(list(enumerate(meta["winners"]))[-30:])],
             "top": [[r[1], r[0]] for r in board(now)[:5]]}
 
 
@@ -1086,6 +1088,9 @@ async def adminapi(request: web.Request):
         async with lock:
             target["end"] = now
         note = "مسابقه تمام می‌شود"
+    elif action == "presence":
+        meta["presence"] = bool(body.get("value"))
+        note = "نمایش آنلاین/آفلاین " + ("روشن شد" if meta["presence"] else "خاموش شد")
     elif action == "rate":
         value = str(body.get("value") or "").replace(",", "")
         if value == "auto":
