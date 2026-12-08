@@ -97,6 +97,7 @@ const ICONS = {
   army: 'M12 3 4 6v6c0 5 3.500 8 8 9 4.500-1 8-4 8-9V6Z',
   land: circle(12, 12, 9) + 'M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   rank: 'M5 21V12h4v9M10 21V4h4v17M15 21V9h4v12',
+  user: circle(12, 8, 4) + 'M4 21c0-4 4-6 8-6s8 2 8 6',
   friend: circle(12, 12, 9) + 'M8 12l3 3 6-6',
   log: 'M6 3h12v18H6ZM9 8h6M9 12h6M9 16h4',
   menu: 'M4 7h16M4 12h16M4 17h16',
@@ -170,7 +171,12 @@ function tile(id) {  // بافت کوچک که روی رنگ کشور تکرار
   else if (id === 'pat_zigzag') { line(light, 2, () => { t.moveTo(0, 5); [4, 8, 12, 16].forEach((x, i) => t.lineTo(x, i % 2 ? 5 : 1)); }); line(dark, 2, () => { t.moveTo(0, 13); [4, 8, 12, 16].forEach((x, i) => t.lineTo(x, i % 2 ? 13 : 9)); }); }
   tiles.set(id, c); return c;
 }
-const pat = (ctx, uid) => { const id = S?.skins?.[uid]?.pat; return id ? ctx.createPattern(tile(id), 'repeat') : null; };
+const pat = (ctx, uid, cid) => {  // بافت به خود خاک می‌چسبد و با چرخش کره نمی‌لرزد
+  const id = S?.skins?.[uid]?.pat; if (!id) return null;
+  const pt = ctx.createPattern(tile(id), 'repeat'), c = cid !== undefined && S?.cells?.[cid];
+  if (pt && c && pt.setTransform) { const [x, y] = screen(at(c.lon, c.lat)); pt.setTransform(new DOMMatrix().translate(Math.round(x), Math.round(y))); }
+  return pt;
+};
 const ownerOf = id => { if (RP) return RP.owners[id] || null; const v = shown.get(id); return v && v.done && !v.fin ? v.prev : S?.cells[id].owner; };
 const color = id => {  // هر بازیکن رنگ خودش را دارد؛ بعد از ۱۲ رنگ اول، رنگ‌ها با فاصله زیاد ساخته می‌شوند
   const sk = S?.skins?.[id]?.col; if (sk && SWATCH[sk]) return SWATCH[sk][0];
@@ -272,7 +278,7 @@ function renderBase(d, moving) {
   if (shapes) {
     g.lineJoin = 'round';
     shapes.forEach((rings, id) => {  // خاک هر بازیکن یکپارچه؛ خط درز با همان رنگ پوشانده می‌شود
-      const owner = ownerOf(id), f = owner ? color(owner) : '#48565c', pt = owner && pat(g, owner);
+      const owner = ownerOf(id), f = owner ? color(owner) : '#48565c', pt = owner && pat(g, owner, id);
       rings.forEach(r => {
         if (!path(r)) return;
         g.fillStyle = f; g.fill();
@@ -284,7 +290,7 @@ function renderBase(d, moving) {
     const shade = g.createRadialGradient(cx - R*0.35, cy - R*0.4, R*0.2, cx, cy, R*1.05);
     shade.addColorStop(0, 'rgba(255,255,255,.07)'); shade.addColorStop(1, 'rgba(3,8,18,.45)');
     g.fillStyle = shade; g.beginPath(); g.arc(cx, cy, Math.min(R, W + H), 0, 7); g.fill();
-    if (S && !RP) drawScars();
+    if (S && !RP) { drawPatches(); drawScars(); }
   }
   g = screenCtx;
 }
@@ -341,6 +347,13 @@ function indexEdges() {
   });
 }
 
+function drawPatches() {   // منطقهٔ پاکسازی‌شده به رنگ پاکسازی‌کننده
+  (S.patches || []).forEach(pc => {
+    const t = at(pc.lon, pc.lat); if (t[2] < -.1) return;
+    g.beginPath(); trace(cap(pc.lon, pc.lat, pc.r)); g.fillStyle = color(pc.uid); g.globalAlpha = .92; g.fill(); g.globalAlpha = 1;
+    g.strokeStyle = 'rgba(246,236,208,.55)'; g.lineWidth = 1.2; g.stroke();
+  });
+}
 function drawScars() {  // مناطق سوخته: خاکستر تیره با اخگر
   (S.scars || []).forEach(sc => {
     const t = at(sc.lon, sc.lat); if (t[2] < -.1) return;
@@ -348,7 +361,7 @@ function drawScars() {  // مناطق سوخته: خاکستر تیره با ا�
     const grad = g.createRadialGradient(x, y, 0, x, y, rad);
     grad.addColorStop(0, 'rgba(20,16,16,.9)'); grad.addColorStop(.7, 'rgba(46,36,32,.7)'); grad.addColorStop(1, 'rgba(70,52,44,.25)');
     g.beginPath(); trace(pts); g.fillStyle = grad; g.fill();
-    g.setLineDash([3, 4]); g.strokeStyle = 'rgba(150,120,100,.55)'; g.lineWidth = 1; g.stroke(); g.setLineDash([]);
+    g.setLineDash([3, 4]); g.strokeStyle = sc.by ? color(sc.by) : 'rgba(150,120,100,.55)'; g.lineWidth = sc.by ? 2.2 : 1; g.stroke(); g.setLineDash([]);
     for (let i = 0; i < 9; i++) { const a = noise(i, sc.id)*6.28, d = noise(i + 9, sc.id)*rad*.7; dot(x + Math.cos(a)*d, y + Math.sin(a)*d, 1.1 + noise(i, 3)*1.2, i % 3 ? '#e0662a' : '#f2a34a', .75); }
   });
 }
@@ -460,7 +473,7 @@ function drawParts() {
       g.beginPath();
       grains.forEach(([p, r]) => { if (r > 0) trace(cap(p[0], p[1], r + extra / R / RAD)); });
       g.fillStyle = fill; g.fill();
-      if (!extra) { const pt = pat(g, v.uid); if (pt) { g.fillStyle = pt; g.fill(); } }
+      if (!extra) { const pt = pat(g, v.uid, cell); if (pt) { g.fillStyle = pt; g.fill(); } }
     });
     g.beginPath(); grains.forEach(([p, r]) => { if (r > 0) trace(cap(p[0], p[1], r)); }); g.clip();   // همان سایه کره روی بخش فتح‌شده تا رنگ تیره‌تر نشود
     const sh = g.createRadialGradient(cx - R*0.35, cy - R*0.4, R*0.2, cx, cy, R*1.05); sh.addColorStop(0, 'rgba(255,255,255,.07)'); sh.addColorStop(1, 'rgba(3,8,18,.45)');
@@ -608,7 +621,8 @@ function drawGhosts(now) {  // هواپیما از روی دایره عبور م
     if (p[2] < .05) return;
     const [x, y] = screen(p), [x2, y2] = screen(q);
     // هواپیما فقط وقتی از مرز کشور هدف بیرون رفت محو می‌شود
-    const inside = gh.cell === undefined || inLand(gh.cell, P0);
+    if (!gh.chk || now - gh.chk > 120) { gh.chk = now; gh.in = gh.cell === undefined || inLand(gh.cell, P0); }
+    const inside = gh.in;
     if (inside) gh.seen = true; else if (gh.seen && gh.out === undefined) gh.out = el0;
     if (gh.cell === undefined && pos > 1) gh.out ??= el0;
     g.globalAlpha = gh.out === undefined ? 1 : Math.max(0, 1 - (el0 - gh.out)/.5);
@@ -845,7 +859,7 @@ function shareRoom() {
 }
 const roomRow = () => mode === 'friend' && S?.host && Object.values(S.players).filter(p => !p.bot).length < 2 ? wide(L('ارسال دعوت برای دوستت', 'Send invite to your friend'), shareRoom, 'primary') : null;
 function startMode(m) { resetChat(); mode = m; S = null; sel = placing = null; seenLog = null; focused = false; zoom = ZOOM0; effects.clear(); stopReplay(); nav(); hud(true); call('view'); }
-function menu() { resetChat(); mode = null; S = null; sel = placing = null; zoom = 1.05; mtab = 'home'; stopReplay(); nav(); hud(true); draw(); profile(); }
+function menu() { homeSub = null; resetChat(); mode = null; S = null; sel = placing = null; zoom = 1.05; mtab = 'home'; stopReplay(); nav(); hud(true); draw(); profile(); }
 
 function setLang(l) {
   lang = l; try { localStorage.setItem('lang', l); } catch {}
@@ -855,7 +869,7 @@ function setLang(l) {
 }
 const langPanel = () => [title('زبان / Language', ''), wide('فارسی', () => setLang('fa')), wide('English', () => setLang('en'), 'primary')];
 
-const MODES = {solo: ['تمرین با ربات‌ها (۱۵ دقیقه)', 'Practice vs bots (15 min)'], quick: ['مسابقه سریع (۱۵ دقیقه)', 'Quick match (15 min)'],
+const MODES = {solo: ['مسابقه سریع (۱۵ دقیقه)', 'Quick match (15 min)'], quick: ['مسابقه سریع (۱۵ دقیقه)', 'Quick match (15 min)'],
   friend: ['بازی با دوست (۱۵ دقیقه)', 'Play with a friend (15 min)'], online: ['مسابقه جایزه‌دار (۲۴ ساعت)', 'Prize match (24h)']};
 const modeName = m => L(...MODES[m]);
 let prize = {usd: 1, toman: null};
@@ -953,18 +967,17 @@ function leaguePanel() {   // صفحه رتبه‌بندی: جایگاه، لی�
   const name = L(...LEAGUE[P.league]), top = P.top || [];
   const podium = top.length >= 3 ? el('div', {className: 'podium'}, ...[1, 0, 2].map(i => { const [n, c, lg, on, me] = top[i];
     return el('div', {className: 'p' + (i + 1)}, el('div', {className: 'crown', textContent: i === 0 ? '👑' : i === 1 ? '🥈' : '🥉'}), leagueLogo(lg, i === 0 ? 40 : 32),
-      el('b', {textContent: n || '—', style: me ? 'color:#f4dfae' : ''}), el('b', {textContent: `${fa(c)} ${L('کاپ', 'cups')}`, style: 'color:var(--acc)'}), presText(on)); })) : null;
+      el('b', {textContent: n || '—', style: me ? 'color:#f4dfae' : ''}), el('b', {textContent: `🏆 ${fa(c)}`, style: 'color:var(--acc)'}), on == null ? null : presText(on)); })) : null;
   return [el('div', {style: 'text-align:center;padding:2px 0'}, leagueLogo(P.league, 76)),
-    title(L(`لیگ ${name}`, `${name} league`), L(`${fa(P.points)} کاپ`, `${fa(P.points)} cups`) + (P.rank ? L(` · رتبه ${fa(P.rank)}`, ` · rank ${fa(P.rank)}`) : '')),
+    title(L(`لیگ ${name}`, `${name} league`), '🏆 ' + L(`${fa(P.points)} کاپ`, `${fa(P.points)} cups`) + (P.rank ? L(` · رتبه ${fa(P.rank)}`, ` · rank ${fa(P.rank)}`) : '')),
     P.next ? el('div', {className: 'meter'}, el('div', {style: `width:${Math.min(100, P.points / P.next * 100)}%;background:linear-gradient(90deg,#d9ad63,#ffe9a8)`})) : null,
     hint(P.next ? L(`${fa(P.next - P.points)} کاپ تا لیگ بعدی`, `${fa(P.next - P.points)} cups to the next league`) : L('بالاترین لیگ را گرفتی!', 'You reached the top league!')),
     el('div', {className: 'ladder'}, ...LEAGUE.map((n, i) => el('div', {style: `opacity:${i <= P.league ? 1 : .38}`}, leagueLogo(i, i === P.league ? 40 : 30), el('div', {textContent: L(...n)})))),
     podium,
     hint(L('در هر مسابقه جایزه‌دار و سریع کاپ می‌گیری؛ هرچه بالاتر، کاپ بیشتر.', 'Win cups in every online match; the higher you finish, the more you get.')),
     ...top.slice(podium ? 3 : 0).map(([n, c, lg, on, me], i) => el('div', {className: 'rk' + (me ? ' me' : '')}, el('span', {className: 'n', textContent: fa(i + (podium ? 4 : 1))}), leagueLogo(lg, 22),
-      el('span', {className: 'nm', textContent: n || '—'}), presText(on), el('b', {textContent: fa(c)}))),
-    P.rank > top.length ? el('div', {className: 'rk me'}, el('span', {className: 'n', textContent: fa(P.rank)}), leagueLogo(P.league, 22), el('span', {className: 'nm', textContent: P.nick || L('تو', 'You')}), el('b', {textContent: fa(P.points)})) : null,
-    nameRow()];
+      el('span', {className: 'nm', textContent: n || '—'}), on == null ? null : presText(on), el('b', {textContent: '🏆 ' + fa(c)}))),
+    P.rank > top.length ? el('div', {className: 'rk me'}, el('span', {className: 'n', textContent: fa(P.rank)}), leagueLogo(P.league, 22), el('span', {className: 'nm', textContent: P.nick || L('تو', 'You')}), el('b', {textContent: fa(P.points)})) : null];
 }
 
 function chatPanel() {
@@ -992,14 +1005,18 @@ const homeTop = () => {   // بالای صفحه خانه: لیگ و جم (لم�
     el('div', {style: 'display:flex;flex-direction:column;align-items:center;gap:4px'}, el('div', {className: 'gembig', onclick: () => { mtab = 'shop'; nav(); hud(true); profile(); }}, gemLogo(22), el('span', {textContent: fa(P.gems)}), el('i', {textContent: '+'})),
       el('button', {style: 'padding:1px 9px;font-size:10px', textContent: 'فارسی / EN', onclick: () => { lang = null; hud(true); }})));
 };
+let homeSub = null;   // 'online' یا 'quick': زیرمنوی هر مسابقه
 const menuPanel = () => {
-  const online = L(' · آنلاین', ' · Online');
-  const w = (t, f, c) => { const b = wide(t, f, c); b.style.padding = '10px'; b.style.marginTop = '6px'; return b; };
-  return [w(modeName('online') + online, () => startMode('online'), 'gold'),
-    el('div', {style: 'text-align:center;color:var(--acc);font-weight:600;margin-top:3px;font-size:12px', textContent: prizeText()}),
-    w(modeName('quick') + online, () => startMode('quick'), 'primary'),
-    w(L('بازی با دوست (بقیه ربات)', 'Play with a friend (rest are bots)'), () => startFriend(null), 'primary'),
-    w(modeName('solo'), () => startMode('solo'), '')];
+  const w = (t, f, c) => { const b = wide(t, f, c); b.style.padding = '12px'; b.style.marginTop = '8px'; return b; };
+  if (homeSub === 'online') return [title(modeName('online'), prizeText()), w(L('ورود به مسابقه', 'Join the match'), () => startMode('online'), 'gold'),
+    w(L('دعوت دوست به مسابقه', 'Invite a friend to the match'), () => { const u = (P?.link || '').match(/t\.me\/([^?]+)/)?.[1]; if (u) tg?.openTelegramLink ? tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(P.link)}&text=${encodeURIComponent(L('بیا با هم خط‌ونشان بازی کنیم!', 'Come play Khat-o-Neshan with me!'))}`) : window.open(P.link); }, 'primary'),
+    w(L('بازگشت', 'Back'), () => { homeSub = null; hud(true); }, '')];
+  if (homeSub === 'quick') return [title(modeName('quick'), L('بدون جایزه · هر وقت خواستی', 'No prize · any time')), w(L('شروع مسابقه', 'Start the match'), () => startMode('quick'), 'gold'),
+    w(L('بازی با دوست', 'Play with a friend'), () => startFriend(null), 'primary'),
+    w(L('بازگشت', 'Back'), () => { homeSub = null; hud(true); }, '')];
+  return [w(modeName('online'), () => { homeSub = 'online'; hud(true); }, 'gold'),
+    el('div', {style: 'text-align:center;color:var(--acc);font-weight:600;margin-top:4px;font-size:12px', textContent: prizeText()}),
+    w(modeName('quick'), () => { homeSub = 'quick'; hud(true); }, 'primary')];
 };
 const invitePanel = () => !P ? [hint(L('در حال بارگذاری…', 'Loading…'))] : [
   title(L('دعوت دوست', 'Invite friends'), L(`${fa(P.ref_gems)} جم برای هر دوستی که وارد بازی شود`, `${P.ref_gems} gems for each friend who plays`)),
@@ -1027,6 +1044,18 @@ function joinPanel() {
     wide(L('بازگشت', 'Back'), menu, '')];
 }
 
+function profilePanel() {   // همه چیز دربارهٔ بازیکن؛ تغییر نام همین‌جاست
+  if (!P) return [hint(L('در حال بارگذاری…', 'Loading…'))];
+  const lg = L(...LEAGUE[P.league]), stat = (k, v) => el('div', {className: 'rk'}, el('span', {className: 'nm', textContent: k}), el('b', {textContent: v}));
+  return [el('div', {style: 'text-align:center;padding:2px 0'}, leagueLogo(P.league, 84)),
+    title(P.nick || L('بازیکن', 'Player'), L(`لیگ ${lg}`, `${lg} league`)),
+    stat(L('🏆 کاپ', '🏆 Trophies'), fa(P.points)), stat(L('رتبهٔ جهانی', 'World rank'), P.rank ? fa(P.rank) : '—'),
+    stat(L('💎 جم', '💎 Gems'), fa(P.gems)), stat(L('پیروزی در مسابقه', 'Match wins'), fa(P.wins || 0)),
+    stat(L('دوستان دعوت‌شده', 'Friends invited'), fa(P.refs || 0)), stat(L('روزهای پیاپی', 'Login streak'), fa(P.streak || 0)),
+    stat(L('اقلام خریداری‌شده', 'Items owned'), fa(P.owned.length)),
+    P.first ? stat(L('تاریخ عضویت', 'Joined'), new Date(P.first*1000).toLocaleDateString(lang === 'en' ? 'en' : 'fa-IR')) : null,
+    hint(L('نام کشور', 'Country name')), nameRow()];
+}
 function namePanel() {   // نام بازی همان ورود اول پرسیده می‌شود (فقط یک بار رایگان)
   return [title(L('نام بازیکن', 'Your name'), L('فقط یک بار رایگان', 'Free only once')),
     hint(L('این نام کشور تو در بازی است و برای همه دیده می‌شود. تغییر بعدی جم می‌خواهد.', 'This is your country name everyone sees. Changing it later costs gems.')),
@@ -1045,7 +1074,7 @@ function overPanel() {
   return [title(L('مسابقه تمام شد', 'Match over'), S.winner ? L(`برنده: ${S.winner}`, `Winner: ${S.winner}`) : L('بدون برنده', 'No winner')),
     S.earned ? el('div', {className: 'lcard', style: 'justify-content:center;gap:14px'}, el('b', {textContent: L(`رتبه ${fa(S.earned[0])}`, `Rank ${S.earned[0]}`)}),
       el('b', {style: 'color:#ffd98a', textContent: L(`+${fa(S.earned[1])} کاپ`, `+${S.earned[1]} cups`)}), S.earned[2] ? el('span', {className: 'gempill'}, gemLogo(16), el('b', {textContent: `+${fa(S.earned[2])}`})) : null) : null,
-    ...S.ranking.slice(0, 5).map((id, i) => row(id, `${fa(i + 1)}. ${S.players[id].name}`, el('b', {textContent: `${fa(S.players[id].percent)}${L('٪', '%')}`}))),
+    ...S.ranking.slice(0, 3).map((id, i) => row(id, `${fa(i + 1)}. ${S.players[id].name}`, el('b', {textContent: `${fa(S.players[id].percent)}${L('٪', '%')}`}))),
     S.replay?.length > 1 ? wide(L('بازپخش مسابقه', 'Replay'), startReplay, 'primary') : null,
     wide(L('مسابقه تازه', 'New match'), async () => { if (await act('restart')) { sel = null; zoom = ZOOM0; focused = false; } }),
     wide(L('بازگشت', 'Back'), menu, '')];
@@ -1098,12 +1127,12 @@ function counterPanel(c, part) {  // بخشی از خاک تو دست دشمن �
 
 function strikeBtn(c, kind, text) {
   const p = c.owner && S.players[c.owner], my = S.my, r = S.rules;
-  const none = !p;  // خاک بی‌صاحب هدف موشک نیست
+  const none = c.owner === S.me;  // موشک و بمب روی هر سرزمین دیگر، حتی آزاد، می‌زند
   return btn('bomb', text, async () => {
     if (p?.friend && !await ask(L(`${p.name} دوست توست. خیانت می‌کنی؟`, `${p.name} is your ally. Betray?`))) return;
     placing = {action: 'strike', kind, cell: c.id, point: [c.lon, c.lat]}; zoomTo(c.id); hud(true);
-  }, '', none ? L('موشک و بمب فقط روی خاک بازیکن‌ها می‌زنند', 'Missiles only hit player land') : !my.has.silo ? L('اول سکوی موشک بساز', 'Build a silo first') : p?.shield ? L('این کشور زیر سپر است', 'This country is shielded') : my.money < r.strikes[kind] ? L('پول کافی نداری', 'Not enough money') : false,
-    none ? L('فقط خاک بازیکن', 'Players only') : my.has.silo ? money(r.strikes[kind]) : L('نیاز به سکو', 'Needs silo'), kind);
+  }, '', none ? L('به خاک خودت نمی‌توانی بزنی', 'You cannot hit your own land') : !my.has.silo ? L('اول سکوی موشک بساز', 'Build a silo first') : p?.shield ? L('این کشور زیر سپر است', 'This country is shielded') : my.money < r.strikes[kind] ? L('پول کافی نداری', 'Not enough money') : false,
+    none ? L('خاک خودت', 'Your land') : my.has.silo ? money(r.strikes[kind]) : L('نیاز به سکو', 'Needs silo'), kind);
 }
 
 function targetPanel(c) {
@@ -1143,8 +1172,10 @@ function homePanel() {
 
 function scarPanel(sc) {
   const [soldiers, cost] = S.rules.scar, own = S.cells[sc.cell].owner === S.me;
+  if (sc.by) return [title(L('در حال پاکسازی', 'Being cleared'), S.players[sc.by]?.name || ''),
+    hint(L('نیروها در حال پاکسازی‌اند؛ پس از پایان، منطقه به رنگ پاکسازی‌کننده درمی‌آید.', 'Troops are clearing it; afterwards it takes the clearer\'s colour.')), wide(L('بستن', 'Close'), () => { selScar = null; hud(true); }, '')];
   return [title(L('منطقه سوخته', 'Burnt area'), own ? L('خاک تو سوخته است', 'Your land was scorched') : L('خاک آزاد شده', 'Freed land')),
-    hint(own ? L('با بازسازی، خاکت برمی‌گردد.', 'Rebuild it to restore your land.') : L('هر بازیکنی می‌تواند آن را آزاد کند و جزو مرز خودش کند.', 'Anyone can free it and make it theirs.')),
+    hint(own ? L('با بازسازی، خاکت برمی‌گردد.', 'Rebuild it to restore your land.') : L('هر بازیکنی می‌تواند سرباز بفرستد و پس از پاکسازی، آن را به رنگ خودش درآورد.', 'Anyone can send troops; once cleared it takes their colour.')),
     wide(L(`${own ? 'بازسازی' : 'آزادسازی'}: ${fa(soldiers)} سرباز + ${money(cost)}`, `${own ? 'Rebuild' : 'Liberate'}: ${soldiers} soldiers + ${money(cost)}`),
       () => { act('liberate', {n: sc.id}, L('انجام شد', 'Done')); selScar = null; }, 'gold', S.my.soldiers < soldiers ? L(`برای این کار ${fa(soldiers)} سرباز لازم است؛ تو ${fa(S.my.soldiers)} سرباز داری.`, `You need ${soldiers} soldiers; you have ${S.my.soldiers}.`) : S.my.money < cost ? L(`برای این کار ${money(cost)} پول لازم است؛ پولت کمتر است.`, `You need ${money(cost)}; you have less.`) : false),
     wide(L('بستن', 'Close'), () => { selScar = null; hud(true); }, '')];
@@ -1157,7 +1188,7 @@ function mapPanel() {
   const c = S.cells[sel], b = S.battles.find(x => x.cell === sel);
   const part = S.parts.find(p => p.cell === sel);
   if (b) {  // در جریان نبرد هم می‌شود موشک زد
-    const hit = c.owner && c.owner !== S.me && S.my.has.silo;
+    const hit = c.owner !== S.me && S.my.has.silo;
     return [...battlePanel(b), hit ? el('div', {className: 'grid'}, strikeBtn(c, 'missile', L('موشک', 'Missile')), strikeBtn(c, 'nuke', L('بمب اتمی', 'Nuke'))) : null];
   }
   if (c.owner === S.me && part && part.uid !== S.me) return counterPanel(c, part);
@@ -1166,7 +1197,7 @@ function mapPanel() {
 
 const leaderId = () => { if (!S) return null; const l = Object.entries(S.players).sort((a, b) => b[1].size - a[1].size || b[1].soldiers - a[1].soldiers)[0]; return l && l[1].size > 0 ? l[0] : null; };
 const presText = on => el('span', {className: 'pt ' + (on ? 'on' : 'off'), textContent: on ? L('آنلاین', 'Online') : L('آفلاین', 'Offline')});
-const row = (id, text, ...extra) => { const p = S?.players[id]; return el('div', {className: 'item'}, el('span', {className: 'dot', style: `background:${color(id)}`}), el('span', {textContent: (id === leaderId() ? '👑 ' : '') + text}), p && !p.bot && p.on !== undefined ? presText(p.on) : null, ...extra); };
+const row = (id, text, ...extra) => { const p = S?.players[id]; return el('div', {className: 'item'}, el('span', {className: 'dot', style: `background:${color(id)}`}), el('span', {textContent: (id === leaderId() ? '👑 ' : '') + text}), p && !p.bot && p.on != null ? presText(p.on) : null, ...extra); };
 function friendPanel() {
   const others = Object.entries(S.players).filter(([id]) => id !== S.me).sort((a, b) => b[1].offered - a[1].offered || b[1].friend - a[1].friend);
   return others.length ? others.map(([id, p]) => row(id, L(`${p.name} · ${fa(p.soldiers)} سرباز${p.friend ? ' · دوست' : ''}`, `${p.name} · ${fa(p.soldiers)} soldiers${p.friend ? ' · ally' : ''}`),
@@ -1177,7 +1208,7 @@ function friendPanel() {
 }
 const rankPanel = () => [
   ...Object.entries(S.players).sort((a, b) => b[1].size - a[1].size || b[1].soldiers - a[1].soldiers)
-    .map(([id, p], i) => row(id, `${fa(i + 1)}. ${p.name}${id === S.me ? L(' (تو)', ' (you)') : p.bot ? L(' · ربات', ' · bot') : ''}`, el('small', {textContent: L(`${fa(p.soldiers)} سرباز`, `${fa(p.soldiers)} soldiers`)}), el('b', {textContent: `${fa(p.percent)}${L('٪', '%')}`}))),
+    .map(([id, p], i) => row(id, `${fa(i + 1)}. ${p.name}${id === S.me ? L(' (تو)', ' (you)') : ''}`, el('small', {textContent: L(`${fa(p.soldiers)} سرباز`, `${fa(p.soldiers)} soldiers`)}), el('b', {textContent: `${fa(p.percent)}${L('٪', '%')}`}))),
   mode === 'solo' ? wide(L('تمرین از نو', 'Restart practice'), async () => await ask(L('تمرین از اول شروع شود؟', 'Restart practice?')) && act('restart'), '') : null,
   wide(L('خروج به منو', 'Main menu'), menu, '')];
 const logPanel = () => S.log.length ? S.log.map(([, s, text]) => el('div', {className: 'item'}, el('span', {textContent: text}), el('small', {textContent: ago(s)}))) : [hint(L('هنوز خبری نیست.', 'No news yet.'))];
@@ -1194,16 +1225,17 @@ function hud(force) {
   const my = S?.my;
   $('top').replaceChildren(...(my ? [stat('money', money(my.money).replace(' $', ''), L('دلار', 'Money'), my.money >= my.money_cap*.97 ? [L('به سقف پول رسیدی', 'Money cap reached'), L(`پول بیشتر از ${money(my.money_cap)} ذخیره نمی‌شود و درآمدت هدر می‌رود. برای بالا بردن سقف خزانه بساز؛ هر خزانه ${money(S.rules.cap[1])} سقف و ۱۰٪ درآمد اضافه می‌کند. مواظب باش دشمن خزانه‌ات را نزند.`, `Money above ${money(my.money_cap)} is not stored and income is wasted. Build a treasury to raise the cap (+${money(S.rules.cap[1])} and +10% income each). Protect it from enemies.`)] : null), stat('army', fa(my.soldiers), my.soldiers >= my.cap*.97 ? L('حداکثر ظرفیت', 'Max capacity') : my.away ? L(`سرباز · ${fa(my.away)} در جنگ`, `Soldiers · ${fa(my.away)} away`) : L('سرباز', 'Soldiers')), stat('land', `${fa(my.percent)}${L('٪', '%')}`, L('خاک جهان', 'World land')), stat('rank', fa(my.rank), L('رتبه', 'Rank'))]
     : [!mode && lang && !gate && P?.nick && mtab === 'home' ? homeTop() : el('div', {style: 'grid-column:1/-1;text-align:center;padding:5px;font-weight:800', textContent: L('خط‌ونشان', 'Khat-o-Neshan')})]));
-  $('sheet').classList.toggle('full', !mode && !!lang && !gate && (mtab === 'league' || mtab === 'shop' || mtab === 'invite'));
+  $('sheet').classList.toggle('full', !mode && !!lang && !gate && (mtab === 'league' || mtab === 'shop' || mtab === 'invite' || mtab === 'me'));
   $('sheet').classList.toggle('tall', !mode && lang && !gate && mtab === 'home' && !!P?.nick);
   document.querySelector('nav').style.visibility = gate ? 'hidden' : !mode ? (lang ? 'visible' : 'hidden') : my && !S.over ? 'visible' : 'hidden';
   clock();
   // وقتی کاربر مشغول تایپ یا کشیدن لغزنده است، پنل را عوض نکن
   if (!force && (touching || document.activeElement?.type === 'text')) return;
   const top = $('sheet').scrollTop;
-  const panel = !lang ? langPanel : !mode && P && !P.nick ? namePanel : gate ? gatePanel : !mode ? (mtab === 'shop' ? shopPanel : mtab === 'league' ? leaguePanel : mtab === 'invite' ? invitePanel : menuPanel) : !S ? () => [hint(L('در حال اتصال…', 'Connecting…')), wide(L('بازگشت', 'Back'), menu, '')] : S.over ? overPanel : !my ? joinPanel
+  const panel = !lang ? langPanel : !mode && P && !P.nick ? namePanel : gate ? gatePanel : !mode ? (mtab === 'shop' ? shopPanel : mtab === 'league' ? leaguePanel : mtab === 'me' ? profilePanel : mtab === 'invite' ? invitePanel : menuPanel) : !S ? () => [hint(L('در حال اتصال…', 'Connecting…')), wide(L('بازگشت', 'Back'), menu, '')] : S.over ? overPanel : !my ? joinPanel
     : placing ? placingPanel : {map: mapPanel, friend: friendPanel, rank: rankPanel, chat: chatPanel, log: logPanel}[tab];
-  $('sheet').replaceChildren(...panel().filter(Boolean));
+  let nodes; try { nodes = panel().filter(Boolean); } catch (e) { console.error(e); nodes = menuPanel(); }
+  $('sheet').replaceChildren(...nodes);
   $('sheet').scrollTop = mode && tab === 'chat' && S?.my && !S.over ? $('sheet').scrollHeight : top;
 }
 function select(id, move) {
@@ -1228,7 +1260,7 @@ function trackChat() {
   if (changed) nav();
 }
 function nav() {
-  const menuTabs = [['home', 'land', L('خانه', 'Home')], ['shop', 'gem', L('فروشگاه', 'Shop')], ['league', 'rank', L('رتبه‌بندی', 'Ranking')], ['invite', 'friend', L('دعوت', 'Invite')]];
+  const menuTabs = [['home', 'land', L('خانه', 'Home')], ['shop', 'gem', L('فروشگاه', 'Shop')], ['league', 'rank', L('رتبه‌بندی', 'Ranking')], ['me', 'user', L('پروفایل', 'Profile')], ['invite', 'friend', L('دعوت', 'Invite')]];
   const gameTabs = [['map', 'land', L('نقشه', 'Map')], ['friend', 'friend', L('دیپلماسی', 'Diplomacy')], ['rank', 'rank', L('رتبه‌بندی', 'Ranking')],
     ['chat', 'chat', L('چت', 'Chat')], ['log', 'log', L('گزارش‌ها', 'Reports')], ['menu', 'menu', L('منو', 'Menu')]];
   const tabs = mode ? gameTabs : menuTabs, cur = mode ? tab : mtab, bar = document.querySelector('nav');
@@ -1275,6 +1307,7 @@ async function callNow(action, extra = {}) {
     if (forMode !== mode) return false;
     if (d.join) { gate = d.join; hud(true); return false; }
     if (gate) { gate = null; }
+    if (d.late && forMode === 'quick') { pop(L('مسابقهٔ سریع همین حالا شروع شده؛ برایت یک بازی تازه آماده شد', 'A quick match is already running; starting a fresh one for you'), false); startMode('solo'); return false; }
     if (d.error) { pop(d.error, true); return false; }
     if (action === 'view' && mine !== latest) return true;  // پاسخ قدیمی
     if (action === 'restart') { seenLog = null; sel = placing = null; effects.clear(); focused = false; tab = 'map'; nav(); }
