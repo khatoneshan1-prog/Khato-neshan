@@ -468,7 +468,7 @@ function drawParts() {
     g.beginPath();
     shapes[cell].forEach(r => trace(r.map(p => { let [x, y, z] = at(p[0], p[1]); if (z < 0) { const k = Math.hypot(x, y) || 1; x /= k; y /= k; } return screen([x, y]); })));
     g.clip();
-    const full = Math.floor(v.k), grains = v.pts.slice(0, full + 1).map((p, i) => [p, v.r * (.85 + .3 * noise(i, cell)) * (i < full ? 1 : v.k - full)]);
+    const full = Math.floor(v.k), grains = v.pts.slice(0, full + 1).map((p, i) => [p, v.r * 1.5 * (.94 + .12 * noise(i, cell)) * (i < full ? 1 : Math.min(1, (v.k - full) * 1.6))]);   // شعاع بزرگ‌تر: گوشه‌ها همراه فتح پر می‌شوند
     [[1.8, '#f6ecd0'], [0, color(v.uid)]].forEach(([extra, fill]) => {  // دورخط، سپس رنگ: لبه یکپارچه
       g.beginPath();
       grains.forEach(([p, r]) => { if (r > 0) trace(cap(p[0], p[1], r + extra / R / RAD)); });
