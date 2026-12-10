@@ -135,6 +135,8 @@ const SWATCH = {col_gold: ['#e0b043', 'طلایی', 'Gold'], col_crimson: ['#c42
 const PATS = {pat_stripes: ['راه‌راه', 'Stripes'], pat_dots: ['نقطه‌ای', 'Dots'], pat_grid: ['شبکه', 'Grid'], pat_waves: ['موج', 'Waves'],
   pat_chevron: ['شورون', 'Chevron'], pat_stars: ['ستاره', 'Stars'], pat_hex: ['لانه‌زنبوری', 'Honeycomb'], pat_diamond: ['لوزی', 'Diamonds'], pat_zigzag: ['زیگزاگ', 'Zigzag']};
 const CRESTS = {crest_crown: ['تاج', 'Crown'], crest_star: ['ستاره', 'Star'], crest_flame: ['شعله', 'Flame'], crest_skull: ['جمجمه', 'Skull'], crest_diamond: ['الماس', 'Diamond'], crest_bolt: ['آذرخش', 'Bolt']};
+const NAMEC = {namec_gold: '#ffd166', namec_cyan: '#5ef2ff', namec_pink: '#ff7ac0', namec_lime: '#b6ff5a', namec_violet: '#c79bff', namec_fire: '#ff8a3d'};
+const NAMEN = {namec_gold: ['طلایی', 'Gold'], namec_cyan: ['فیروزه‌ای', 'Cyan'], namec_pink: ['صورتی', 'Pink'], namec_lime: ['لیمویی', 'Lime'], namec_violet: ['بنفش', 'Violet'], namec_fire: ['آتشین', 'Fire']};
 const GLOWN = {glow_neon: ['نئون', 'Neon'], glow_fire: ['آتش', 'Fire'], glow_gold: ['طلایی', 'Gold'], glow_royal: ['سلطنتی', 'Royal'], glow_emerald: ['زمرد', 'Emerald'], glow_ice: ['یخی', 'Ice'], glow_crimson: ['ارغوانی', 'Crimson']};
 const TRAILN = {trail_blue: ['آبی', 'Blue'], trail_green: ['سبز', 'Green'], trail_gold: ['طلایی', 'Gold'], trail_pink: ['صورتی', 'Pink'], trail_ice: ['یخ', 'Ice'], trail_violet: ['بنفش', 'Violet'], trail_inferno: ['جهنمی', 'Inferno']};
 const LCOL = [['#e9a46a', '#a85d2a'], ['#f1f5fb', '#8d99ad'], ['#ffe27a', '#d28a14'], ['#9ff0ff', '#2a8fe0'], ['#ff9ab8', '#c0245a']];
@@ -152,7 +154,7 @@ function gemLogo(size = 18) {
     <path d="M6 3h12l4 6-10 12L2 9z" fill="url(#gm${size})" stroke="#fff" stroke-opacity=".7" stroke-width="1"/><path d="M2 9h20M9 3l-2 6 5 12M15 3l2 6-5 12" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width=".8"/></svg>`);
 }
 const gemPill = n => el('span', {className: 'gempill'}, gemLogo(16), el('b', {textContent: fa(n)}));
-const LEAGUE = [['برنز', 'Bronze'], ['نقره', 'Silver'], ['طلا', 'Gold'], ['الماس', 'Diamond'], ['افسانه', 'Legend']];
+const LEAGUE = [['برنز', 'Bronze'], ['نقره', 'Silver'], ['طلا', 'Gold'], ['الماس', 'Diamond'], ['لجند', 'Legend']];
 const tiles = new Map();
 function tile(id) {  // بافت کوچک که روی رنگ کشور تکرار می‌شود
   if (tiles.has(id)) return tiles.get(id);
@@ -468,7 +470,7 @@ function drawParts() {
     g.beginPath();
     shapes[cell].forEach(r => trace(r.map(p => { let [x, y, z] = at(p[0], p[1]); if (z < 0) { const k = Math.hypot(x, y) || 1; x /= k; y /= k; } return screen([x, y]); })));
     g.clip();
-    const full = Math.floor(v.k), grains = v.pts.slice(0, full + 1).map((p, i) => [p, v.r * 1.5 * (.94 + .12 * noise(i, cell)) * (i < full ? 1 : Math.min(1, (v.k - full) * 1.6))]);   // شعاع بزرگ‌تر: گوشه‌ها همراه فتح پر می‌شوند
+    const full = Math.floor(v.k), grains = v.pts.slice(0, full + 1).map((p, i) => [p, v.r * (1.5 + 3 * Math.pow(Math.max(0, v.k / (v.pts.length || 1)), 3)) * (.94 + .12 * noise(i, cell)) * (i < full ? 1 : Math.min(1, (v.k - full) * 1.6))]);   // شعاع بزرگ‌تر: گوشه‌ها همراه فتح پر می‌شوند
     [[1.8, '#f6ecd0'], [0, color(v.uid)]].forEach(([extra, fill]) => {  // دورخط، سپس رنگ: لبه یکپارچه
       g.beginPath();
       grains.forEach(([p, r]) => { if (r > 0) trace(cap(p[0], p[1], r + extra / R / RAD)); });
@@ -493,7 +495,7 @@ function drawFront(now) {  // سربازها در خط مقدم؛ حتی وقت�
   const fdt = Math.min(.25, (now - (drawFront.last || now))/1000); drawFront.last = now;
   fronts.forEach(v => {
     // سربازها آرام‌تر از خود فتح جلو می‌روند (حداکثر ۰٫۷ دانه در ثانیه) تا پرشی دیده نشود
-    v.sk = v.sk === undefined ? v.k : v.sk + Math.max(-.7*fdt, Math.min(.7*fdt, (v.k - v.sk)*(1 - Math.exp(-fdt*1.2))*2));
+    v.sk = v.sk === undefined ? v.k : v.sk + Math.max(-.4*fdt, Math.min(.4*fdt, (v.k - v.sk)*(1 - Math.exp(-fdt*.8))*2));
     for (let i = 0; i < 4; i++) {
       const p = ptAt(v, v.sk - i*.9), t = at(p[0], p[1]);
       if (t[2] < .1) continue;
@@ -536,7 +538,7 @@ function drawLabels() {
     const t = at(c.lon, c.lat); if (t[2] < 0.35) return;
     if (main && key) named.add(c.owner);
     const [x, y] = screen(t);
-    if (p && main) label((c.owner === leaderId() ? '👑 ' : '') + p.name, x, y - 17, c.owner === S.me ? '#f4dfae' : '#eee8da');
+    if (p && main) label((c.owner === leaderId() ? '👑 ' : '') + p.name, x, y - 17, NAMEC[S.skins?.[c.owner]?.name] || (c.owner === S.me ? '#f4dfae' : '#eee8da'));
     if (sel === c.id) label(L(`مدافع: ${fa(c.guard)}`, `Defense: ${fa(c.guard)}`), x, y + 17, '#f3c58b');
   });
 }
@@ -939,8 +941,8 @@ function shopPanel() {
     el('div', {className: 'grid'}, ...Object.entries(PATS).map(([id, n]) => item(id, L(...n), x => { x.fillStyle = base; x.fillRect(0, 0, 56, 30); x.fillStyle = x.createPattern(tile(id), 'repeat'); x.fillRect(0, 0, 56, 30); }))),
     hint(L('رنگ‌های ویژه', 'Special colours')),
     el('div', {className: 'grid'}, ...Object.entries(SWATCH).map(([id, n]) => item(id, L(n[1], n[2]), x => { x.fillStyle = n[0]; x.fillRect(0, 0, 56, 30); }))),
-    hint(L('نشان روی ساختمان‌هایت', 'Crest over your buildings')),
-    el('div', {className: 'grid'}, ...Object.entries(CRESTS).map(([id, n]) => item(id, L(n[0], n[1]), x => { x.fillStyle = '#0e1626'; x.fillRect(0, 0, 56, 30); x.save(); x.translate(16, 3); x.scale(1.0, 1.0); x.strokeStyle = '#f4dfae'; x.lineWidth = 1.6; x.lineJoin = 'round'; x.stroke(paths[id.replace('crest_', '')]); x.restore(); }))),
+    hint(L('رنگ نام کشورت روی نقشه', 'Your name colour on the map')),
+    el('div', {className: 'grid'}, ...Object.entries(NAMEC).map(([id, c]) => item(id, L(...NAMEN[id]), x => { x.fillStyle = '#0e1626'; x.fillRect(0, 0, 56, 30); x.fillStyle = 'rgba(8,12,22,.9)'; x.fillRect(8, 8, 40, 14); x.fillStyle = c; x.font = '700 11px Vazirmatn, tahoma'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('Aa', 28, 15.500); }))),
     hint(L('هاله دور کشورت', 'Glow around your land')),
     el('div', {className: 'grid'}, ...Object.entries(GLOWS).map(([id, c]) => item(id, L(...GLOWN[id]), x => { x.fillStyle = '#0e1626'; x.fillRect(0, 0, 56, 30); x.shadowColor = c; x.shadowBlur = 12; x.strokeStyle = c; x.lineWidth = 2.5; x.strokeRect(10, 7, 36, 16); }))),
     hint(L('دنباله موشک و هواپیما', 'Missile and plane trails')),
@@ -972,7 +974,7 @@ function leaguePanel() {   // صفحه رتبه‌بندی: جایگاه، لی�
     title(L(`لیگ ${name}`, `${name} league`), '🏆 ' + L(`${fa(P.points)} کاپ`, `${fa(P.points)} cups`) + (P.rank ? L(` · رتبه ${fa(P.rank)}`, ` · rank ${fa(P.rank)}`) : '')),
     P.next ? el('div', {className: 'meter'}, el('div', {style: `width:${Math.min(100, P.points / P.next * 100)}%;background:linear-gradient(90deg,#d9ad63,#ffe9a8)`})) : null,
     hint(P.next ? L(`${fa(P.next - P.points)} کاپ تا لیگ بعدی`, `${fa(P.next - P.points)} cups to the next league`) : L('بالاترین لیگ را گرفتی!', 'You reached the top league!')),
-    el('div', {className: 'ladder'}, ...LEAGUE.map((n, i) => el('div', {style: `opacity:${i <= P.league ? 1 : .38}`}, leagueLogo(i, i === P.league ? 40 : 30), el('div', {textContent: L(...n)})))),
+    el('div', {className: 'ladder'}, ...LEAGUE.map((n, i) => el('div', {style: `opacity:${i <= P.league ? 1 : .38}`}, leagueLogo(i, i === P.league ? 40 : 30), el('div', {textContent: L(...n)}), el('div', {style: 'font-size:10px;color:var(--acc)', textContent: (P.leagues || [0, 300, 900, 2000, 4000])[i] ? '🏆 ' + fa((P.leagues || [0, 300, 900, 2000, 4000])[i]) : L('شروع', 'Start')})))),
     podium,
     hint(L('در هر مسابقه جایزه‌دار و سریع کاپ می‌گیری؛ هرچه بالاتر، کاپ بیشتر.', 'Win cups in every online match; the higher you finish, the more you get.')),
     ...top.slice(podium ? 3 : 0).map(([n, c, lg, on, me], i) => el('div', {className: 'rk' + (me ? ' me' : '')}, el('span', {className: 'n', textContent: fa(i + (podium ? 4 : 1))}), leagueLogo(lg, 22),
