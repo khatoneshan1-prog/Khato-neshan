@@ -44,7 +44,7 @@ BARRACKS_GUARD = 150
 SHIELD_ITEM = {"solo": (180, 1, 0), "friend": (180, 1, 0), "quick": (180, 1, 5), "online": (7200, 1, 10)}
 DEFENSE_RELOAD = 30
 PRISONERS = 30              # درصد نیروی بازنده که به برنده می‌پیوندد
-BOTS = 12
+BOTS = 10
 BOT_STEP = 2
 TREASURE_EVERY, TREASURE = 90, 3000
 BOT_NAMES = ["آرمان", "سینا", "مهسا", "Kian", "نیلوفر", "Arash", "پویا", "Sara_k", "رضا", "Milad", "هانیه", "امیرعلی", "Nima", "ستایش",
@@ -226,6 +226,16 @@ def owned(s, uid, kind):
     return [b for b in s["buildings"] if b["kind"] == kind and holder(s, b["cell"], b["lon"], b["lat"]) == uid]
 
 
+def sx(n):
+    """مقیاس نمایشی سرباز (ده برابر) با K برای اعداد بزرگ."""
+    v = round(n * 10)
+    if v < 1000:
+        return str(v)
+    if v < 100000:
+        return f"{round(v / 100) / 10:g}K"
+    return f"{round(v / 1000)}K" if v < 10 ** 6 else f"{round(v / 1e5) / 10:g}M"
+
+
 def tell(s, uid, text):
     p = s["players"].get(uid)
     if p and not p["bot"]:
@@ -284,6 +294,19 @@ def add_bots(s, now, count=None):
         add_player(s, f"bot{i}", names[i % len(names)], cell, now, bot=True)
 
 
+def add_one_bot(s, now):
+    taken = {int(c) for c in s["cells"]}
+    free = [c for c in range(len(TILES)) if c not in taken]
+    if len(free) < 4:
+        return
+    used = {p["name"] for p in s["players"].values()}
+    names = [n for n in BOT_NAMES if n not in used] or BOT_NAMES
+    k = sum(p["bot"] for p in s["players"].values())
+    while f"bot{k}" in s["players"]:
+        k += 1
+    add_player(s, f"bot{k}", random.choice(names), random.choice(free), now, bot=True)
+
+
 def join(s, uid, name, cell, now):
     if s["end"] is not None and (s["winner"] is not None or now >= s["end"]):
         raise GameError("این مسابقه تمام شده؛ مسابقه تازه را شروع کن")
@@ -305,7 +328,7 @@ def join(s, uid, name, cell, now):
         s["end"] = now + length(s)
         s["next_bot"], s["next_treasure"] = now + BOT_STEP * pace(s), now + 20 * pace(s)
         if s["mode"] == "quick":
-            s["fill_at"] = now + JOIN_WINDOW   # اگر تا آن موقع بازیکن کافی نیامد، چند رقیب اضافه می‌شود
+            s["fill_t0"], s["fill_at"], s["fill_left"] = now, now + 15, 10   # رقیب‌ها از ثانیه ۱۵ تا یک دقیقه یکی‌یکی وارد می‌شوند
     if s["treasure"] and s["treasure"]["cell"] == cell:   # گنج هرگز زیر پای تازه‌وارد نیست
         spawn_treasure(s, avoid=cell)
     add_player(s, uid, name, cell, now)
@@ -463,7 +486,7 @@ def attack(s, uid, cell, n, kind, now, lon=None, lat=None):
     if n <= 0 or n > p["soldiers"]:
         raise GameError("سرباز کافی نداری")
     if kind == "air" and n > AIR_CAPACITY:
-        raise GameError(f"هر پرواز حداکثر {AIR_CAPACITY} سرباز")
+        raise GameError(f"هر پرواز حداکثر {sx(AIR_CAPACITY)} سرباز")
     check_target(s, uid, owner, now)
     src, route = plan(s, uid, cell, kind)
     if kind == "air" and lon is not None and contains(cell, lon, lat):   # بازیکن محل فرود را انتخاب می‌کند
@@ -666,7 +689,7 @@ def explode(s, m, now):
     event(s, kind, point, now)
     s["scars"].append({"id": seq(s), "cell": cell, "lon": point[0], "lat": point[1], "r": STRIKES[kind][2]})
     del s["scars"][:-60]
-    text = f"{'بمب' if kind == 'nuke' else 'موشک'} به هدف خورد: {len(hit)} زیرساخت و {loss} سرباز نابود شد."
+    text = f"{'بمب' if kind == 'nuke' else 'موشک'} به هدف خورد: {len(hit)} زیرساخت و {sx(loss)} سرباز نابود شد."
     tell(s, owner, text)
     tell(s, uid, text)
 
@@ -763,7 +786,7 @@ def fight(s, b, now):
         s["patches"] = [x for x in s.get("patches", []) if x["cell"] != cell]
         s["players"][uid]["soldiers"] += b["a"] + joined
         event(s, "capture", TILES[cell], now)
-        tell(s, uid, f"پیروزی! یک سرزمین فتح شد و {joined} اسیر به ارتشت پیوستند.")
+        tell(s, uid, f"پیروزی! یک سرزمین فتح شد و {sx(joined)} اسیر به ارتشت پیوستند.")
         tell(s, owner, f"{s['players'][uid]['name']} یک سرزمین تو را فتح کرد.")
         if s["treasure"] and s["treasure"]["cell"] == cell:
             prize = s["treasure"].get("amount", TREASURE)
@@ -781,7 +804,7 @@ def fight(s, b, now):
             s["players"][owner]["soldiers"] += joined
         tell(s, uid, "حمله متوقف شد؛ بخشی که گرفته‌ای مرز تازه است." if part_of(s, cell) and not b["reclaim"]
              else "حمله شکست خورد و نیروهایت از بین رفتند.")
-        tell(s, owner, f"دفاع موفق بود؛ {joined} اسیر گرفتی.")
+        tell(s, owner, f"دفاع موفق بود؛ {sx(joined)} اسیر گرفتی.")
 
 
 def befriend(s, uid, other, now):
@@ -992,10 +1015,14 @@ def resolve(s, now):
             s["next_bot"] = at + BOT_STEP * pace(s)
             bots_step(s, at)
         elif kind == 4:
-            s["fill_at"] = None
-            humans = sum(not p["bot"] for p in s["players"].values())
-            if not any(p["bot"] for p in s["players"].values()):
-                add_bots(s, at, max(3, 8 - humans))
+            add_one_bot(s, at)
+            s["fill_left"] -= 1
+            deadline = s["fill_t0"] + JOIN_WINDOW
+            if s["fill_left"] > 0 and at < deadline - 1:
+                gap = (deadline - at) / s["fill_left"]
+                s["fill_at"] = min(deadline, at + gap * random.uniform(.4, 1.6))
+            else:
+                s["fill_at"] = None
         elif kind == 5:
             finish_clean(s, key, at)
         else:
