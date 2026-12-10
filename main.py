@@ -553,9 +553,10 @@ SHOP = {"pat_stripes": 15, "pat_dots": 15, "pat_grid": 20, "pat_waves": 20, "pat
         "pat_hex": 30, "pat_diamond": 30, "pat_zigzag": 25,
         "col_gold": 12, "col_crimson": 12, "col_emerald": 12, "col_violet": 12, "col_cyan": 12, "col_rose": 12,
         "glow_neon": 40, "glow_fire": 40, "glow_gold": 40, "glow_royal": 40, "glow_emerald": 45, "glow_ice": 45, "glow_crimson": 45,
+        "title_wolf": 40, "title_eagle": 40, "title_lion": 45, "title_dragon": 55, "title_rocket": 45, "title_skull": 50, "title_fire": 50, "title_bolt": 60,
         "namec_gold": 25, "namec_cyan": 25, "namec_pink": 25, "namec_lime": 25, "namec_violet": 30, "namec_fire": 35,
         "trail_blue": 30, "trail_green": 30, "trail_gold": 30, "trail_pink": 30, "trail_ice": 40, "trail_violet": 40, "trail_inferno": 55}
-PACKS = {"g10": (10, 5), "g30": (30, 15), "g100": (100, 50), "g300": (300, 150), "g700": (700, 350)}   # جم و بهای آن به ستاره تلگرام
+PACKS = {"g10": (10, 5), "g30": (30, 15), "g50": (50, 25), "g100": (100, 50), "g300": (300, 150), "g700": (700, 350)}   # جم و بهای آن به ستاره تلگرام
 REF_GEMS, REF_FRIEND_GEMS, REF_LIMIT = 3, 2, 30
 NICK_COST = 20      # بار دوم به بعد تغییر نام جم می‌خواهد
 top_cache = [0, []]
