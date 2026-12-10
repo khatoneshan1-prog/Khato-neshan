@@ -159,7 +159,7 @@ async def profile_card(m: Message):
     if not info or uid in meta["banned"]:
         return await m.answer("اول /start را بزن.")
     en, points = lang_of(uid) == "en", info.get("points", 0)
-    league = (["Bronze", "Silver", "Gold", "Diamond", "Legend"] if en else ["برنز", "نقره", "طلا", "الماس", "افسانه"])[league_of(points)]
+    league = (["Bronze", "Silver", "Gold", "Diamond", "Legend"] if en else ["برنز", "نقره", "طلا", "الماس", "لجند"])[league_of(points)]
     need = next((n for n in LEAGUES if n > points), None)
     rows = ([f"<b>Your account</b>\n{LINE}", f"• Gems: <b>{info.get('gems', 0)}</b>", f"• League: <b>{league}</b> · {points} trophies",
              f"• Wins: {info.get('wins', 0)} · Login streak: {info.get('streak', 0)} days", f"• Invites: {info.get('refs', 0)}"] if en else
@@ -547,13 +547,13 @@ ACTIONS = ("view", "join", "build", "attack", "strike", "reinforce", "retreat", 
            "shield", "say", "liberate", "report", "room_new")
 
 # ---------- جم، فروشگاه، لیگ، دعوت ----------
-LEAGUES = [0, 100, 300, 700, 1500]                      # برنز، نقره، طلا، الماس، افسانه
+LEAGUES = [0, 300, 900, 2000, 4000]                      # برنز، نقره، طلا، الماس، لجند
 POINTS = [30, 20, 12, 8, 8, 8, 8, 8, 8, 8]              # امتیاز رتبه‌های ۱ تا ۱۰؛ بقیه ۲
 SHOP = {"pat_stripes": 15, "pat_dots": 15, "pat_grid": 20, "pat_waves": 20, "pat_chevron": 25, "pat_stars": 30,
         "pat_hex": 30, "pat_diamond": 30, "pat_zigzag": 25,
         "col_gold": 12, "col_crimson": 12, "col_emerald": 12, "col_violet": 12, "col_cyan": 12, "col_rose": 12,
         "glow_neon": 40, "glow_fire": 40, "glow_gold": 40, "glow_royal": 40, "glow_emerald": 45, "glow_ice": 45, "glow_crimson": 45,
-        "crest_crown": 35, "crest_star": 35, "crest_flame": 35, "crest_skull": 35, "crest_diamond": 50, "crest_bolt": 40,
+        "namec_gold": 25, "namec_cyan": 25, "namec_pink": 25, "namec_lime": 25, "namec_violet": 30, "namec_fire": 35,
         "trail_blue": 30, "trail_green": 30, "trail_gold": 30, "trail_pink": 30, "trail_ice": 40, "trail_violet": 40, "trail_inferno": 55}
 PACKS = {"g10": (10, 5), "g30": (30, 15), "g100": (100, 50), "g300": (300, 150), "g700": (700, 350)}   # جم و بهای آن به ستاره تلگرام
 REF_GEMS, REF_FRIEND_GEMS, REF_LIMIT = 3, 2, 30
@@ -813,7 +813,7 @@ async def profile_api(request: web.Request):
                 skin.pop(slot, None)
         points, rows = info.get("points", 0), board(now)
         data = {"gems": info.get("gems", 0), "streak": info.get("streak", 0), "points": points, "league": league_of(points),
-                "next": next((n for n in LEAGUES if n > points), None), "owned": owned, "skin": skin, "refs": info.get("refs", 0),
+                "next": next((n for n in LEAGUES if n > points), None), "leagues": LEAGUES, "owned": owned, "skin": skin, "refs": info.get("refs", 0),
                 "wins": info.get("wins", 0), "shop": SHOP, "packs": PACKS, "invoice": invoice if action == "gems" and not error else None, "claimed": claimed, "nick": info.get("nick", ""),
                 "rank": 1 + sum(r[0] > points for r in rows) if points else None,
                 "top": [[r[1], r[0], league_of(r[0]), (now - meta["users"][r[2]].get("last", 0) < 90) if meta.get("presence") else None, r[2] == uid] for r in rows[:100]],
