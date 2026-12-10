@@ -87,6 +87,8 @@ let lang = null;
 try { lang = localStorage.getItem('lang'); } catch {}
 const L = (f, e) => lang === 'en' ? e : f;
 const fa = n => Number(n).toLocaleString(L('fa-IR', 'en-US'), {maximumFractionDigits: 1});
+const sdz = n => { const v = Math.round(Number(n) * 10);   // مقیاس سرباز: ده برابر، با K برای اعداد بزرگ
+  return v < 1000 ? fa(v) : v < 100000 ? fa(Math.round(v / 100) / 10) + 'K' : v < 1e6 ? fa(Math.round(v / 1000)) + 'K' : fa(Math.round(v / 1e5) / 10) + 'M'; };
 const money = m => m >= 1000 ? `${fa(Math.floor(m / 100) / 10)} ${L('میلیارد $', 'B$')}` : `${fa(m)} ${L('میلیون $', 'M$')}`;
 const circle = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0`;
 const ICONS = {
@@ -137,6 +139,9 @@ const PATS = {pat_stripes: ['راه‌راه', 'Stripes'], pat_dots: ['نقطه�
 const CRESTS = {crest_crown: ['تاج', 'Crown'], crest_star: ['ستاره', 'Star'], crest_flame: ['شعله', 'Flame'], crest_skull: ['جمجمه', 'Skull'], crest_diamond: ['الماس', 'Diamond'], crest_bolt: ['آذرخش', 'Bolt']};
 const NAMEC = {namec_gold: '#ffd166', namec_cyan: '#5ef2ff', namec_pink: '#ff7ac0', namec_lime: '#b6ff5a', namec_violet: '#c79bff', namec_fire: '#ff8a3d'};
 const NAMEN = {namec_gold: ['طلایی', 'Gold'], namec_cyan: ['فیروزه‌ای', 'Cyan'], namec_pink: ['صورتی', 'Pink'], namec_lime: ['لیمویی', 'Lime'], namec_violet: ['بنفش', 'Violet'], namec_fire: ['آتشین', 'Fire']};
+const TITLES = {title_wolf: ['🐺', 'گرگ', 'Wolf'], title_eagle: ['🦅', 'عقاب', 'Eagle'], title_lion: ['🦁', 'شیر', 'Lion'], title_dragon: ['🐉', 'اژدها', 'Dragon'],
+  title_rocket: ['🚀', 'موشک', 'Rocket'], title_skull: ['💀', 'جمجمه', 'Skull'], title_fire: ['🔥', 'آتش', 'Fire'], title_bolt: ['⚡', 'آذرخش', 'Bolt']};
+const titleOf = uid => TITLES[S?.skins?.[uid]?.title]?.[0] || '';
 const GLOWN = {glow_neon: ['نئون', 'Neon'], glow_fire: ['آتش', 'Fire'], glow_gold: ['طلایی', 'Gold'], glow_royal: ['سلطنتی', 'Royal'], glow_emerald: ['زمرد', 'Emerald'], glow_ice: ['یخی', 'Ice'], glow_crimson: ['ارغوانی', 'Crimson']};
 const TRAILN = {trail_blue: ['آبی', 'Blue'], trail_green: ['سبز', 'Green'], trail_gold: ['طلایی', 'Gold'], trail_pink: ['صورتی', 'Pink'], trail_ice: ['یخ', 'Ice'], trail_violet: ['بنفش', 'Violet'], trail_inferno: ['جهنمی', 'Inferno']};
 const LCOL = [['#e9a46a', '#a85d2a'], ['#f1f5fb', '#8d99ad'], ['#ffe27a', '#d28a14'], ['#9ff0ff', '#2a8fe0'], ['#ff9ab8', '#c0245a']];
@@ -398,21 +403,20 @@ function drawBorders(moving) {  // مرز بیرونی هر قلمرو: کشور
     o.shadowBlur = 0; o.globalCompositeOperation = 'destination-out'; o.fillStyle = o.strokeStyle = '#000'; o.lineWidth = 2.4;
     ids.forEach(id => shapes[id].forEach(r => { if (path(r)) { o.fill(); o.stroke(); } }));
     o.lineWidth = 6; o.lineCap = 'round'; o.beginPath();   // مرز مشترک هم‌مالک‌ها کامل پاک می‌شود
-    edges.forEach(e => { if (e.ids.length < 2 || !e.ids.every(i => ownerOf(i) === uid)) return; const p = at(e.a[0], e.a[1]), q = at(e.b[0], e.b[1]); if (p[2] < 0 || q[2] < 0) return; o.moveTo(...screen(p)); o.lineTo(...screen(q)); }); o.stroke(); o.lineCap = 'butt';
-    shown.forEach(v => {   // بخش تازه‌فتح‌شده هم جزو همین قلمرو است: مرز بین آن و خاک خودت پاک می‌شود
-      if (v.uid !== uid || at(S.cells[v.cell].lon, S.cells[v.cell].lat)[2] < -.3) return;
-      o.beginPath(); v.pts.slice(0, Math.floor(v.k) + 2).forEach(p => trace(cap(p[0], p[1], v.r * .95))); o.fill();
-    });
+    edges.forEach(e => { if (e.ids.length < 2 || !(e.ids.every(i => ownerOf(i) === uid) || partHides(e.ids, e.a, e.b, uid))) return; const p = at(e.a[0], e.a[1]), q = at(e.b[0], e.b[1]); if (p[2] < 0 || q[2] < 0) return; o.moveTo(...screen(p)); o.lineTo(...screen(q)); }); o.stroke(); o.lineCap = 'butt';
     g = keep; g.drawImage(ol, 0, 0, W, H);
   });
   g = keep;
 }
 
-function partHides(ids, a, b) {  // مرز بین خاک خودت و بخش تازه‌فتح‌شده برداشته می‌شود تا یک تکه دیده شود
-  if (!S.parts?.length || ids.length < 2) return false;
+function partHides(ids, a, b, only) {  // مرز بین خاک خودت و بخش تازه‌فتح‌شده برداشته می‌شود (فقط همان یال مشترک، نه ساحل)
+  if (!shown.size || ids.length < 2) return false;
   const mx = (a[0] + b[0])/2, my = (a[1] + b[1])/2, k = Math.cos(my*RAD);
-  return S.parts.some(pt => ids.includes(pt.cell) && ids.some(o => o !== pt.cell && ownerOf(o) === pt.uid)
-    && pt.pts.slice(0, Math.floor(pt.k) + 2).some(p => Math.hypot((p[0] - mx)*k, p[1] - my) < pt.r*1.6));
+  for (const v of shown.values()) {
+    if ((only && v.uid !== only) || !ids.includes(v.cell) || !ids.some(o => o !== v.cell && ownerOf(o) === v.uid)) continue;
+    if (v.pts.slice(0, Math.floor(v.k) + 2).some(p => Math.hypot((p[0] - mx)*k, p[1] - my) < v.r*1.3)) return true;
+  }
+  return false;
 }
 
 function drawBordersFast() {  // هنگام چرخاندن: فقط بین دو مالک متفاوت (یا ساحل)
@@ -538,8 +542,8 @@ function drawLabels() {
     const t = at(c.lon, c.lat); if (t[2] < 0.35) return;
     if (main && key) named.add(c.owner);
     const [x, y] = screen(t);
-    if (p && main) label((c.owner === leaderId() ? '👑 ' : '') + p.name, x, y - 17, NAMEC[S.skins?.[c.owner]?.name] || (c.owner === S.me ? '#f4dfae' : '#eee8da'));
-    if (sel === c.id) label(L(`مدافع: ${fa(c.guard)}`, `Defense: ${fa(c.guard)}`), x, y + 17, '#f3c58b');
+    if (p && main) label((c.owner === leaderId() ? '👑 ' : '') + titleOf(c.owner) + p.name, x, y - 17, NAMEC[S.skins?.[c.owner]?.name] || (c.owner === S.me ? '#f4dfae' : '#eee8da'));
+    if (sel === c.id) label(L(`مدافع: ${sdz(c.guard)}`, `Defense: ${sdz(c.guard)}`), x, y + 17, '#f3c58b');
   });
 }
 
@@ -694,7 +698,7 @@ function drawMarches(now) {
     } else {
       [-1, 0, 1].forEach(k => soldier(x + dx/len*9*k, y + dy/len*9*k, .9, col, now/110 + k*1.700, dx >= 0 ? 1 : -1));
     }
-    if (m.n && (m.mine || m.enemy || zoom > 1.800)) label(fa(m.n), x, y - 17, col);
+    if (m.n && (m.mine || m.enemy || zoom > 1.800)) label(sdz(m.n), x, y - 17, col);
   });
 }
 
@@ -708,7 +712,7 @@ function drawBattles(now) {
       dot(x + Math.cos(angle)*k*17, y + Math.sin(angle)*k*17, 2.500*(1 - k) + .8, i % 2 ? '#ffd9a0' : '#e8894a', 1 - k);
     }
     glyph('attack', x, y, 16, '#f3c58b');
-    label(`${fa(b.a)} ⁄ ${fa(b.d)}`, x, y + 18, '#f3c58b');
+    label(`${sdz(b.a)} ⁄ ${sdz(b.d)}`, x, y + 18, '#f3c58b');
   });
 }
 
@@ -836,8 +840,8 @@ async function act(action, extra, done) {
 
 function slider(max) {
   amount = Math.max(1, Math.min(amount, max));
-  const num = el('b', {textContent: L(`${fa(amount)} سرباز`, `${fa(amount)} soldiers`)});
-  const input = el('input', {type: 'range', min: 1, max: Math.max(1, max), value: amount, oninput: e => { amount = +e.target.value; num.textContent = L(`${fa(amount)} سرباز`, `${fa(amount)} soldiers`); }});
+  const num = el('b', {textContent: L(`${sdz(amount)} سرباز`, `${sdz(amount)} soldiers`)});
+  const input = el('input', {type: 'range', min: 1, max: Math.max(1, max), value: amount, oninput: e => { amount = +e.target.value; num.textContent = L(`${sdz(amount)} سرباز`, `${sdz(amount)} soldiers`); }});
   return el('div', {className: 'range'}, input, num);
 }
 
@@ -943,6 +947,8 @@ function shopPanel() {
     el('div', {className: 'grid'}, ...Object.entries(SWATCH).map(([id, n]) => item(id, L(n[1], n[2]), x => { x.fillStyle = n[0]; x.fillRect(0, 0, 56, 30); }))),
     hint(L('رنگ نام کشورت روی نقشه', 'Your name colour on the map')),
     el('div', {className: 'grid'}, ...Object.entries(NAMEC).map(([id, c]) => item(id, L(...NAMEN[id]), x => { x.fillStyle = '#0e1626'; x.fillRect(0, 0, 56, 30); x.fillStyle = 'rgba(8,12,22,.9)'; x.fillRect(8, 8, 40, 14); x.fillStyle = c; x.font = '700 11px Vazirmatn, tahoma'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('Aa', 28, 15.500); }))),
+    hint(L('لقب کنار نام تو (برای همه دیده می‌شود)', 'Title beside your name (everyone sees it)')),
+    el('div', {className: 'grid'}, ...Object.entries(TITLES).map(([id, t]) => item(id, L(t[1], t[2]), x => { x.fillStyle = '#0e1626'; x.fillRect(0, 0, 56, 30); x.font = '20px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t[0], 28, 16); }))),
     hint(L('هاله دور کشورت', 'Glow around your land')),
     el('div', {className: 'grid'}, ...Object.entries(GLOWS).map(([id, c]) => item(id, L(...GLOWN[id]), x => { x.fillStyle = '#0e1626'; x.fillRect(0, 0, 56, 30); x.shadowColor = c; x.shadowBlur = 12; x.strokeStyle = c; x.lineWidth = 2.5; x.strokeRect(10, 7, 36, 16); }))),
     hint(L('دنباله موشک و هواپیما', 'Missile and plane trails')),
@@ -1102,7 +1108,7 @@ function battlePanel(b) {
   const total = (b.a + b.d) || 1, mine = b.side;
   return [title(L('نبرد در جریان', 'Battle'), mine === 'a' ? L('تو مهاجمی', 'You attack') : mine === 'd' ? L('تو مدافعی', 'You defend') : L('نبرد دیگران', 'Others at war')),
     el('div', {className: 'meter'}, el('div', {style: `width:${b.a/total*100}%;background:#a8484a`}), el('div', {style: `width:${b.d/total*100}%;background:#5f7fa8`})),
-    el('div', {className: 'title'}, el('small', {textContent: L(`مهاجم: ${fa(b.a)}`, `Attacker: ${fa(b.a)}`)}), el('small', {textContent: L(`مدافع: ${fa(b.d)}`, `Defender: ${fa(b.d)}`)})),
+    el('div', {className: 'title'}, el('small', {textContent: L(`مهاجم: ${sdz(b.a)}`, `Attacker: ${sdz(b.a)}`)}), el('small', {textContent: L(`مدافع: ${sdz(b.d)}`, `Defender: ${sdz(b.d)}`)})),
     mine ? slider(S.my.soldiers) : null,
     mine ? el('div', {className: 'grid'}, btn('army', L('نیروی کمکی', 'Reinforce'), () => act('reinforce', {cell: b.cell, n: amount}, L('نیرو رسید', 'Reinforced')), 'gold', !S.my.soldiers),
       mine === 'a' ? btn('log', L('عقب‌نشینی', 'Retreat'), () => act('retreat', {cell: b.cell}, L('عقب‌نشینی شد', 'Retreated')), '', false, L('۸۰٪ برمی‌گردند', '80% return')) : null) : null];
@@ -1110,7 +1116,7 @@ function battlePanel(b) {
 
 function buildPanel(c) {
   const count = S.buildings.filter(b => b.cell === c.id).length;
-  return [title(L('خاک تو', 'Your land'), L(`${fa(count)} از ${fa(S.rules.slots)} زیرساخت · مدافع ${fa(c.guard)}`, `${fa(count)}/${fa(S.rules.slots)} buildings · defense ${fa(c.guard)}`)),
+  return [title(L('خاک تو', 'Your land'), L(`${fa(count)} از ${fa(S.rules.slots)} زیرساخت · مدافع ${sdz(c.guard)}`, `${fa(count)}/${fa(S.rules.slots)} buildings · defense ${sdz(c.guard)}`)),
     el('div', {className: 'grid four'}, ...Object.entries(S.rules.buildings).map(([kind, cost]) =>
       btn(kind, nameOf(kind), () => { placing = {action: 'build', kind, cell: c.id, point: lastGeo && inLand(c.id, lastGeo) ? lastGeo : [c.lon, c.lat]}; hud(true); }, '',
         count >= S.rules.slots ? L('ظرفیت زیرساخت این سرزمین پر است', 'This land has no free building slots')
@@ -1149,7 +1155,7 @@ function targetPanel(c) {
     !ok ? whyNot : r.attacks[kind] ? money(r.attacks[kind]) : L('رایگان', 'Free'), kind);
   const strike = (kind, text) => strikeBtn(c, kind, text);
   return [title(p ? p.name : L('سرزمین بی‌طرف', 'Neutral land'), p?.shield ? L('زیر سپر', 'Shielded') : p?.friend ? L('دوست تو', 'Your ally') : c.coast ? L('ساحلی', 'Coastal') : L('بدون ساحل', 'Inland')),
-    hint(p ? L(`مدافع این سرزمین: ${fa(c.guard)} · کل ارتش آماده: ${fa(p.soldiers)}`, `Defenders here: ${fa(c.guard)} · reserve army: ${fa(p.soldiers)}`) : L(`مدافع محلی: ${fa(c.guard)}`, `Local defenders: ${fa(c.guard)}`)),
+    hint(p ? L(`مدافع این سرزمین: ${sdz(c.guard)} · کل ارتش آماده: ${sdz(p.soldiers)}`, `Defenders here: ${sdz(c.guard)} · reserve army: ${sdz(p.soldiers)}`) : L(`مدافع محلی: ${sdz(c.guard)}`, `Local defenders: ${sdz(c.guard)}`)),
     slider(my.soldiers),
     el('div', {className: 'grid'},
       attack('land', L('زمینی', 'Land'), c.near, L('همسایه نیست', 'Not adjacent'), 'attack'),
@@ -1161,10 +1167,10 @@ function targetPanel(c) {
 
 function homePanel() {
   const my = S.my;
-  const ops = [...S.battles.filter(b => b.side).map(b => [b.cell, L(`نبرد: ${fa(b.a)} در برابر ${fa(b.d)}`, `Battle: ${fa(b.a)} vs ${fa(b.d)}`), 'attack']),
+  const ops = [...S.battles.filter(b => b.side).map(b => [b.cell, L(`نبرد: ${sdz(b.a)} در برابر ${sdz(b.d)}`, `Battle: ${sdz(b.a)} vs ${sdz(b.d)}`), 'attack']),
     ...S.marches.filter(m => m.mine || m.enemy).map(m => [m.cell, `${m.mine ? L('عملیات تو', 'Your operation') : L(`حمله ${m.who}`, `Attack by ${m.who}`)} · ${dur(Math.max(0, m.left - since()))}`, m.n ? 'army' : 'bomb'])];
   return [roomRow(), title(my.name, L(`درآمد: ${money(my.income)} هر ${dur(S.rules.tick)}`, `Income: ${money(my.income)} every ${dur(S.rules.tick)}`)),
-    hint(L(`رشد ارتش ${fa(my.growth)} (سقف ${fa(my.cap)}) · کالا ${fa(my.goods)}، فروش داخلی ${fa(my.home)}، صادرات ${fa(my.export)}`, `Army growth ${fa(my.growth)} (cap ${fa(my.cap)}) · goods ${fa(my.goods)}, sold ${fa(my.home)}, exported ${fa(my.export)}`)),
+    hint(L(`رشد ارتش ${sdz(my.growth)} (سقف ${sdz(my.cap)}) · کالا ${fa(my.goods)}، فروش داخلی ${fa(my.home)}، صادرات ${fa(my.export)}`, `Army growth ${sdz(my.growth)} (cap ${sdz(my.cap)}) · goods ${fa(my.goods)}, sold ${fa(my.home)}, exported ${fa(my.export)}`)),
     hint(L(`سقف پول ${money(my.money_cap)} (هر خزانه ${money(S.rules.cap[1])} اضافه و ۱۰٪ درآمد بیشتر)`, `Money cap ${money(my.money_cap)} (each treasury +${money(S.rules.cap[1])} and +10% income)`)),
     shieldRow(),
     my.goods > my.home + my.export ? hint(L('کالای فروش‌نرفته داری: شهر بساز یا دوست پیدا کن.', 'Unsold goods: build a city or find allies.')) : null,
@@ -1178,8 +1184,8 @@ function scarPanel(sc) {
     hint(L('نیروها در حال پاکسازی‌اند؛ پس از پایان، منطقه به رنگ پاکسازی‌کننده درمی‌آید.', 'Troops are clearing it; afterwards it takes the clearer\'s colour.')), wide(L('بستن', 'Close'), () => { selScar = null; hud(true); }, '')];
   return [title(L('منطقه سوخته', 'Burnt area'), own ? L('خاک تو سوخته است', 'Your land was scorched') : L('خاک آزاد شده', 'Freed land')),
     hint(own ? L('با بازسازی، خاکت برمی‌گردد.', 'Rebuild it to restore your land.') : L('هر بازیکنی می‌تواند سرباز بفرستد و پس از پاکسازی، آن را به رنگ خودش درآورد.', 'Anyone can send troops; once cleared it takes their colour.')),
-    wide(L(`${own ? 'بازسازی' : 'آزادسازی'}: ${fa(soldiers)} سرباز + ${money(cost)}`, `${own ? 'Rebuild' : 'Liberate'}: ${soldiers} soldiers + ${money(cost)}`),
-      () => { act('liberate', {n: sc.id}, L('انجام شد', 'Done')); selScar = null; }, 'gold', S.my.soldiers < soldiers ? L(`برای این کار ${fa(soldiers)} سرباز لازم است؛ تو ${fa(S.my.soldiers)} سرباز داری.`, `You need ${soldiers} soldiers; you have ${S.my.soldiers}.`) : S.my.money < cost ? L(`برای این کار ${money(cost)} پول لازم است؛ پولت کمتر است.`, `You need ${money(cost)}; you have less.`) : false),
+    wide(L(`${own ? 'بازسازی' : 'آزادسازی'}: ${sdz(soldiers)} سرباز + ${money(cost)}`, `${own ? 'Rebuild' : 'Liberate'}: ${sdz(soldiers)} soldiers + ${money(cost)}`),
+      () => { act('liberate', {n: sc.id}, L('انجام شد', 'Done')); selScar = null; }, 'gold', S.my.soldiers < soldiers ? L(`برای این کار ${sdz(soldiers)} سرباز لازم است؛ تو ${sdz(S.my.soldiers)} سرباز داری.`, `You need ${sdz(soldiers)} soldiers; you have ${sdz(S.my.soldiers)}.`) : S.my.money < cost ? L(`برای این کار ${money(cost)} پول لازم است؛ پولت کمتر است.`, `You need ${money(cost)}; you have less.`) : false),
     wide(L('بستن', 'Close'), () => { selScar = null; hud(true); }, '')];
 }
 
@@ -1199,10 +1205,10 @@ function mapPanel() {
 
 const leaderId = () => { if (!S) return null; const l = Object.entries(S.players).sort((a, b) => b[1].size - a[1].size || b[1].soldiers - a[1].soldiers)[0]; return l && l[1].size > 0 ? l[0] : null; };
 const presText = on => el('span', {className: 'pt ' + (on ? 'on' : 'off'), textContent: on ? L('آنلاین', 'Online') : L('آفلاین', 'Offline')});
-const row = (id, text, ...extra) => { const p = S?.players[id]; return el('div', {className: 'item'}, el('span', {className: 'dot', style: `background:${color(id)}`}), el('span', {textContent: (id === leaderId() ? '👑 ' : '') + text}), p && !p.bot && p.on != null ? presText(p.on) : null, ...extra); };
+const row = (id, text, ...extra) => { const p = S?.players[id]; return el('div', {className: 'item'}, el('span', {className: 'dot', style: `background:${color(id)}`}), el('span', {textContent: (id === leaderId() ? '👑 ' : '') + titleOf(id) + text}), p && !p.bot && p.on != null ? presText(p.on) : null, ...extra); };
 function friendPanel() {
   const others = Object.entries(S.players).filter(([id]) => id !== S.me).sort((a, b) => b[1].offered - a[1].offered || b[1].friend - a[1].friend);
-  return others.length ? others.map(([id, p]) => row(id, L(`${p.name} · ${fa(p.soldiers)} سرباز${p.friend ? ' · دوست' : ''}`, `${p.name} · ${fa(p.soldiers)} soldiers${p.friend ? ' · ally' : ''}`),
+  return others.length ? others.map(([id, p]) => row(id, L(`${p.name} · ${sdz(p.soldiers)} سرباز${p.friend ? ' · دوست' : ''}`, `${p.name} · ${sdz(p.soldiers)} soldiers${p.friend ? ' · ally' : ''}`),
     ...(p.friend ? [btn('log', L('لغو', 'End'), async () => await ask(L('پیمان دوستی لغو شود؟', 'End this alliance?')) && act('break', {other: id}, L('پیمان لغو شد', 'Alliance ended')))]
       : p.offered ? [btn('friend', L('قبول', 'Accept'), () => act('friend', {other: id}), 'gold'), btn('log', L('رد', 'Reject'), () => act('decline', {other: id}, L('رد شد', 'Rejected')))]
       : [btn('friend', p.asked ? L('فرستاده شد', 'Sent') : L('دوستی', 'Ally'), () => act('friend', {other: id}, L('پیشنهاد فرستاده شد', 'Offer sent')), '', p.asked ? L('پیشنهاد قبلاً فرستاده شده', 'Offer already sent') : false)])))
@@ -1210,7 +1216,7 @@ function friendPanel() {
 }
 const rankPanel = () => [
   ...Object.entries(S.players).sort((a, b) => b[1].size - a[1].size || b[1].soldiers - a[1].soldiers)
-    .map(([id, p], i) => row(id, `${fa(i + 1)}. ${p.name}${id === S.me ? L(' (تو)', ' (you)') : ''}`, el('small', {textContent: L(`${fa(p.soldiers)} سرباز`, `${fa(p.soldiers)} soldiers`)}), el('b', {textContent: `${fa(p.percent)}${L('٪', '%')}`}))),
+    .map(([id, p], i) => row(id, `${fa(i + 1)}. ${p.name}${id === S.me ? L(' (تو)', ' (you)') : ''}`, el('small', {textContent: L(`${sdz(p.soldiers)} سرباز`, `${sdz(p.soldiers)} soldiers`)}), el('b', {textContent: `${fa(p.percent)}${L('٪', '%')}`}))),
   mode === 'solo' ? wide(L('تمرین از نو', 'Restart practice'), async () => await ask(L('تمرین از اول شروع شود؟', 'Restart practice?')) && act('restart'), '') : null,
   wide(L('خروج به منو', 'Main menu'), menu, '')];
 const logPanel = () => S.log.length ? S.log.map(([, s, text]) => el('div', {className: 'item'}, el('span', {textContent: text}), el('small', {textContent: ago(s)}))) : [hint(L('هنوز خبری نیست.', 'No news yet.'))];
@@ -1225,7 +1231,7 @@ function clock() {
 
 function hud(force) {
   const my = S?.my;
-  $('top').replaceChildren(...(my ? [stat('money', money(my.money).replace(' $', ''), L('دلار', 'Money'), my.money >= my.money_cap*.97 ? [L('به سقف پول رسیدی', 'Money cap reached'), L(`پول بیشتر از ${money(my.money_cap)} ذخیره نمی‌شود و درآمدت هدر می‌رود. برای بالا بردن سقف خزانه بساز؛ هر خزانه ${money(S.rules.cap[1])} سقف و ۱۰٪ درآمد اضافه می‌کند. مواظب باش دشمن خزانه‌ات را نزند.`, `Money above ${money(my.money_cap)} is not stored and income is wasted. Build a treasury to raise the cap (+${money(S.rules.cap[1])} and +10% income each). Protect it from enemies.`)] : null), stat('army', fa(my.soldiers), my.soldiers >= my.cap*.97 ? L('حداکثر ظرفیت', 'Max capacity') : my.away ? L(`سرباز · ${fa(my.away)} در جنگ`, `Soldiers · ${fa(my.away)} away`) : L('سرباز', 'Soldiers')), stat('land', `${fa(my.percent)}${L('٪', '%')}`, L('خاک جهان', 'World land')), stat('rank', fa(my.rank), L('رتبه', 'Rank'))]
+  $('top').replaceChildren(...(my ? [stat('money', money(my.money).replace(' $', ''), L('دلار', 'Money'), my.money >= my.money_cap*.97 ? [L('به سقف پول رسیدی', 'Money cap reached'), L(`پول بیشتر از ${money(my.money_cap)} ذخیره نمی‌شود و درآمدت هدر می‌رود. برای بالا بردن سقف خزانه بساز؛ هر خزانه ${money(S.rules.cap[1])} سقف و ۱۰٪ درآمد اضافه می‌کند. مواظب باش دشمن خزانه‌ات را نزند.`, `Money above ${money(my.money_cap)} is not stored and income is wasted. Build a treasury to raise the cap (+${money(S.rules.cap[1])} and +10% income each). Protect it from enemies.`)] : null), stat('army', sdz(my.soldiers), my.soldiers >= my.cap*.97 ? L('حداکثر ظرفیت', 'Max capacity') : my.away ? L(`سرباز · ${sdz(my.away)} در جنگ`, `Soldiers · ${sdz(my.away)} away`) : L('سرباز', 'Soldiers')), stat('land', `${fa(my.percent)}${L('٪', '%')}`, L('خاک جهان', 'World land')), stat('rank', fa(my.rank), L('رتبه', 'Rank'))]
     : [!mode && lang && !gate && P?.nick && mtab === 'home' ? homeTop() : el('div', {style: 'grid-column:1/-1;text-align:center;padding:5px;font-weight:800', textContent: L('خط‌ونشان', 'Khat-o-Neshan')})]));
   $('sheet').classList.toggle('full', !mode && !!lang && !gate && (mtab === 'league' || mtab === 'shop' || mtab === 'invite' || mtab === 'me'));
   $('sheet').classList.toggle('tall', !mode && lang && !gate && mtab === 'home' && !!P?.nick);
